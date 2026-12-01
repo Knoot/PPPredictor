@@ -28,6 +28,9 @@
         <Compile Remove="..\PPPredictor.Core\**\AssemblyInfo.cs" />
     </ItemGroup>
     <ItemGroup>
+      <Reference Include="BeatSaber.Multiplayer.Core" Condition="Exists('$(GameDirectory)\Beat Saber_Data\Managed\BeatSaber.Multiplayer.Core.dll')">
+        <HintPath>$(GameDirectory)\Beat Saber_Data\Managed\BeatSaber.Multiplayer.Core.dll</HintPath>
+      </Reference>
       <Reference Include="0Harmony">
         <HintPath>$(GameDirectory)\Libs\0Harmony.dll</HintPath>
       </Reference>
@@ -129,7 +132,7 @@
       </Reference>
     </ItemGroup>
     <ItemGroup>
-      <EmbeddedResource Include="manifest.json" />
+      <EmbeddedResource Include="$(IntermediateOutputPath)package\manifest.json" LogicalName="PPPredictor.manifest.json" />
       <None Remove="UI\Views\PPPredictorView.bsml" />
       <EmbeddedResource Include="UI\Views\PPPredictorView.bsml" />
       <None Remove="UI\Views\ImproveDataView.bsml" />
@@ -157,6 +160,12 @@
         <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       </PackageReference>
     </ItemGroup>
+    <Target Name="PrepareModManifest" BeforeTargets="PrepareForBuild">
+      <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\scripts\Package-Mod.ps1&quot; -Action Manifest -SourceManifest &quot;$(MSBuildProjectDirectory)\manifest.json&quot; -GameDirectory &quot;$(GameDirectory)&quot; -GameVersion &quot;$(GameVersion)&quot; -OutputDirectory &quot;$(MSBuildProjectDirectory)\$(IntermediateOutputPath)package&quot;" />
+    </Target>
+    <Target Name="PackageMod" AfterTargets="Build">
+      <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\scripts\Package-Mod.ps1&quot; -Action Zip -SourceManifest &quot;$(MSBuildProjectDirectory)\manifest.json&quot; -GameDirectory &quot;$(GameDirectory)&quot; -GameVersion &quot;$(GameVersion)&quot; -OutputDirectory &quot;$(MSBuildProjectDirectory)\..&quot; -DllPath &quot;$(TargetPath)&quot;" />
+    </Target>
     <Target Name="CopyPlugin" AfterTargets="Build" Condition="'$(SkipCopyPlugin)' != 'true'">
       <MakeDir Directories="$(GameDirectory)\IPA\Pending\Plugins;$(GameDirectory)\IPA\Pending\Libs" />
       <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDirectory)\IPA\Pending\Plugins\" SkipUnchangedFiles="false" />
