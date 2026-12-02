@@ -35,6 +35,7 @@ namespace PPPredictor.Utilities
         private readonly Timer autosave;
         private bool disposed, resetting;
         private int savePending;
+        private bool autosaveDeferred;
         private bool menuAvailable, menuSeen, startupSyncScheduled, fullSyncRunning;
         private CancellationTokenSource fullSyncPause = new CancellationTokenSource();
         private Task fullSyncTask = Task.CompletedTask;
@@ -207,6 +208,7 @@ namespace PPPredictor.Utilities
             if (!menuAvailable && menuSeen) CalculatorInstance?.SuppressMismatchAfterGameplay();
             menuAvailable = true;
             menuSeen = true;
+            if (autosaveDeferred) QueueAutosave();
             RenewFullSyncToken();
             PumpFullSyncs();
         }
@@ -276,6 +278,12 @@ namespace PPPredictor.Utilities
             {
                 try
                 {
+                    if (!menuAvailable)
+                    {
+                        autosaveDeferred = true;
+                        return;
+                    }
+                    autosaveDeferred = false;
                     var calculator = CalculatorInstance;
                     if (!disposed && !resetting && !Plugin.ProfileInfo.RefreshAllLeaderboards && calculator != null && !calculator.IsDisposed)
                         await ProfileInfoMgr.SaveCurrentProfileAsync(Plugin.ProfileInfo, calculator);

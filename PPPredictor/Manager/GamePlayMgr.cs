@@ -291,19 +291,23 @@ namespace PPPredictor.Utilities
 
         private void GamePlayMgr_OnGameplayInfoChanged(object sender, GamePlayInfo e)
         {
+            var overlay = ppPredictorMgr.WebsocketMgr.OverlayServer;
+            if (!overlay.HasClients) return;
             List<SimplifiedData> lsSimplifiedData = new List<SimplifiedData>();
             foreach (var item in e.lsInfo)
             {
                 lsSimplifiedData.Add(new SimplifiedData(item));
             }
             MessageContainer message = new MessageContainer() { messageType = "OnGameplayInfoChanged", payload= lsSimplifiedData };
-            ppPredictorMgr.WebsocketMgr.OverlayServer.SendData(JsonConvert.SerializeObject(message));
+            overlay.SendData(() => JsonConvert.SerializeObject(message), replaceable: true);
         }
 
         private void SendOverlayEvent(string type)
         {
+            var overlay = ppPredictorMgr.WebsocketMgr.OverlayServer;
+            if (!overlay.HasClients) return;
             MessageContainer message = new MessageContainer() { messageType = type};
-            ppPredictorMgr.WebsocketMgr.OverlayServer.SendData(JsonConvert.SerializeObject(message));
+            overlay.SendData(() => JsonConvert.SerializeObject(message));
         }
         #endregion
     }
