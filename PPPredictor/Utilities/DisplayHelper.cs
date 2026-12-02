@@ -46,10 +46,10 @@ namespace PPPredictor.Utilities
             try
             {
                 using (var ms = new MemoryStream(data))
+                using (var img = Image.FromStream(ms))
+                using (var destImage = new Bitmap(width, height))
                 {
-                    Image img = Image.FromStream(ms);
                     var destRect = new Rectangle(0, 0, width, height);
-                    var destImage = new Bitmap(width, height);
 
                     destImage.SetResolution(img.HorizontalResolution, img.VerticalResolution);
 

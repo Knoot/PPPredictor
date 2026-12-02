@@ -28,6 +28,7 @@ namespace PPPredictor.Utilities
         private bool _isSongStarted = false;
         private bool _isSongFinished = false;
         private GamePlayInfo gamePlayInfo;
+        private bool disposed;
 
         public event EventHandler OnPaused;
         public event EventHandler OnResumed;
@@ -57,6 +58,8 @@ namespace PPPredictor.Utilities
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             OnSongFinished?.Invoke(this, null);
             scoreController.scoreDidChangeEvent -= ScoreController_scoreDidChangeEvent;
             BS_Utils.Utilities.BSEvents.energyReachedZero -= BSEvents_energyReachedZero;
@@ -80,6 +83,7 @@ namespace PPPredictor.Utilities
                     Plugin.ErrorPrint($"PPPCounter change selected Map: UpdateCurrentBeatMapInfos failed {ex.Message}");
                 }
 
+                if (disposed) return;
                 pauseController.didPauseEvent += PauseController_didPauseEvent;
                 pauseController.didResumeEvent += PauseController_didResumeEvent;
                 beatmapObjectManager.noteWasCutEvent += BeatmapObjectManager_noteWasCutEvent;

@@ -45,6 +45,8 @@ namespace PPPredictor.UI.ViewController
         private string _accSaberImproveData = string.Empty;
         private readonly HashSet<string> _loadingImproveDataLeaderboards = new HashSet<string>();
         private List<Action> _lsPropertyChangedActions = new List<Action>();
+        private readonly List<UnityEngine.Object> handleAssets = new List<UnityEngine.Object>();
+        private bool disposed;
 
         public PPPredictorViewController() { }
 
@@ -108,9 +110,11 @@ namespace PPPredictor.UI.ViewController
             MeshRenderer floatingScreenMeshRenderer = screen.Handle.GetComponent<MeshRenderer>();
             Shader unlitShader = Shader.Find("Sprites/Default");
             var material = new Material(unlitShader);
-            floatingScreenMeshRenderer.material = material;
+            handleAssets.Add(material);
+            floatingScreenMeshRenderer.sharedMaterial = material;
             Texture2D tex = await BeatSaberMarkupLanguage.Utilities.LoadTextureFromAssemblyAsync("PPPredictor.Resources.moveIcon.png");
-            floatingScreenMeshRenderer.material.SetTexture("_MainTex", tex);
+            handleAssets.Add(tex);
+            material.SetTexture("_MainTex", tex);
         }
 
         private void PpPredictorMgr_OnMapPoolRefreshed(object sender, EventArgs e)
@@ -192,18 +196,29 @@ namespace PPPredictor.UI.ViewController
 
         public void Dispose()
         {
+            if (disposed) return;
+            disposed = true;
             if (stickyPercentageSlider != null)
             {
                 stickyPercentageSlider.Detach();
                 UnityEngine.Object.Destroy(stickyPercentageSlider);
                 stickyPercentageSlider = null;
             }
-            floatingScreen.HandleReleased -= OnScreenHandleReleased;
-            improveDataFloatingScreen.HandleReleased -= OnImproveDataScreenHandleReleased;
+            if (floatingScreen) floatingScreen.HandleReleased -= OnScreenHandleReleased;
+            if (improveDataFloatingScreen) improveDataFloatingScreen.HandleReleased -= OnImproveDataScreenHandleReleased;
             ppPredictorMgr.ViewActivated -= PpPredictorMgr_ViewActivated;
+            ppPredictorMgr.OnDataLoading -= PpPredictorMgr_OnDataLoading;
+            ppPredictorMgr.OnDisplayPPInfo -= PpPredictorMgr_OnDisplayPPInfo;
             ppPredictorMgr.OnDisplayImproveInfo -= PpPredictorMgr_OnDisplayImproveInfo;
+            ppPredictorMgr.OnDisplaySessionInfo -= PpPredictorMgr_OnDisplaySessionInfo;
+            ppPredictorMgr.OnMapPoolRefreshed -= PpPredictorMgr_OnMapPoolRefreshed;
             if (tabSelector) tabSelector.TextSegmentedControl.didSelectCellEvent -= OnSelectedCellEventChanged;
-            Plugin.pppViewController = null;
+            _lsPropertyChangedActions.Clear();
+            if (floatingScreen) UnityEngine.Object.Destroy(floatingScreen.gameObject);
+            if (improveDataFloatingScreen) UnityEngine.Object.Destroy(improveDataFloatingScreen.gameObject);
+            foreach (var asset in handleAssets) UnityEngine.Object.Destroy(asset);
+            handleAssets.Clear();
+            if (ReferenceEquals(Plugin.pppViewController, this)) Plugin.pppViewController = null;
         }
 #pragma warning disable CS0649
         [UIParams]
@@ -959,7 +974,8 @@ namespace PPPredictor.UI.ViewController
             else
             {
                 //Plugin.DebugPrint($"Floating screen is not active, adding method to property changed actions {methodToExecute.Method.Name}");
-                _lsPropertyChangedActions.Add(methodToExecute);
+                if (!_lsPropertyChangedActions.Contains(methodToExecute))
+                    _lsPropertyChangedActions.Add(methodToExecute);
             }
         }
 

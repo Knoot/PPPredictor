@@ -22,6 +22,20 @@ namespace PPPredictor.Counter
         private readonly TMP_Text ppGainText;
         private readonly TMP_Text headerText;
         private readonly ImageView icon;
+        private Material iconMaterial;
+        private Texture2D iconTexture;
+        private Sprite iconSprite;
+        private bool disposed;
+
+        internal void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            if (icon) UnityEngine.Object.Destroy(icon.gameObject);
+            if (iconSprite) UnityEngine.Object.Destroy(iconSprite);
+            if (iconTexture) UnityEngine.Object.Destroy(iconTexture);
+            if (iconMaterial) UnityEngine.Object.Destroy(iconMaterial);
+        }
         private readonly bool showInfo;
         private readonly bool useIcon;
         private readonly Leaderboard leaderboard;
@@ -197,7 +211,8 @@ namespace PPPredictor.Counter
             {
                 name = "UINoGlowCustom"
             };
-            newImage.material = noGlowMat;
+            iconMaterial = noGlowMat;
+            newImage.material = iconMaterial;
             return newImage;
         }
 
@@ -208,17 +223,23 @@ namespace PPPredictor.Counter
             {
                 data = await ppPredictorMgr.GetLeaderboardIconData(leaderboard);
             }
+            if (disposed || !newImage) return;
             if(data == null)
             {
                 var assembly = Assembly.GetExecutingAssembly();
-                System.IO.Stream stream = assembly.GetManifestResourceStream(ppPredictorMgr.GetLeaderboardIcon(leaderboard));
-                data = new byte[stream.Length];
-                stream.Read(data, 0, (int)stream.Length);
+                using (var stream = assembly.GetManifestResourceStream(ppPredictorMgr.GetLeaderboardIcon(leaderboard)))
+                using (var buffer = new System.IO.MemoryStream())
+                {
+                    if (stream == null) return;
+                    stream.CopyTo(buffer);
+                    data = buffer.ToArray();
+                }
             }
-            Texture2D texture = new Texture2D(1, 1);
-            texture.LoadImage(data);
-            texture.Apply();
-            newImage.sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.zero);
+            iconTexture = new Texture2D(1, 1);
+            if (!iconTexture.LoadImage(data)) return;
+            iconTexture.Apply();
+            iconSprite = Sprite.Create(iconTexture, new Rect(0, 0, iconTexture.width, iconTexture.height), Vector2.zero);
+            newImage.sprite = iconSprite;
         }
 
         internal void MoveIconForLongMaxPP(int digits)
@@ -233,7 +254,7 @@ namespace PPPredictor.Counter
         public async Task StartPersonalBestAnimation(int delay)
         {
             await Task.Delay(delay);
-            if (_isPersonalBestAnimationFinished) return;
+            if (disposed || _isPersonalBestAnimationFinished) return;
             _isPersonalBestAnimationFinished = true;
             Task t1 = MoveTextWithAnimation(AnimateableCounterText.PP, 100f, new Vector3(-.6f, 0, 0), true, true, true, true);
             Task t2 = MoveTextWithAnimation(AnimateableCounterText.PPGAIN, 100f, new Vector3(-.6f, 0, 0), true, true, !Plugin.ProfileInfo.IsCounterGainSilentModeEnabled, !Plugin.ProfileInfo.IsCounterGainSilentModeEnabled);
@@ -250,10 +271,12 @@ namespace PPPredictor.Counter
         }
         public async Task MoveTextWithAnimation(AnimateableCounterText animateableCounterText, float animationDelayById, Vector3 offset, bool isStartOffset, bool isEaseOut, bool isVisibleAtStart, bool isVisibleAtEnd, Func<bool> cancelRunFuncion = null)
         {
-            if (cancelRunFuncion != null && cancelRunFuncion()) return;
+            if (disposed || (cancelRunFuncion != null && cancelRunFuncion())) return;
             TMP_Text tmpText = GetTMPText(animateableCounterText);
+            if (!tmpText) return;
             Vector3 originalPPGainPosition = tmpText.transform.position;
             await Task.Delay((int)(animationDelayById * id));
+            if (disposed || !tmpText) return;
             tmpText.enabled = isVisibleAtStart;
             int steps = 25;
             tmpText.transform.position = isStartOffset ? originalPPGainPosition - offset : originalPPGainPosition;
@@ -266,6 +289,7 @@ namespace PPPredictor.Counter
                 tmpText.transform.position = originalPPGainPosition - Vector3.Lerp(offset, new Vector3(), t);
                 tmpText.alpha = t;
                 await Task.Delay(10);
+                if (disposed || !tmpText) return;
             }
             tmpText.enabled = isVisibleAtEnd;
             tmpText.transform.position = isStartOffset ? originalPPGainPosition : originalPPGainPosition - offset;

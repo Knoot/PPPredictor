@@ -8,14 +8,17 @@ namespace PPPredictor.UI
     class PPPredictorFlowCoordinator : FlowCoordinator
     {
         private static PPPredictorFlowCoordinator instance = null;
-        private static SettingsMidViewController settingsMidView;
+        private SettingsMidViewController settingsMidView;
         public override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             instance = this;
             SetTitle("PPPredictor");
             showBackButton = true;
-            settingsMidView = BeatSaberUI.CreateViewController<SettingsMidViewController>();
-            ProvideInitialViewControllers(settingsMidView);
+            if (firstActivation)
+            {
+                settingsMidView = BeatSaberUI.CreateViewController<SettingsMidViewController>();
+                ProvideInitialViewControllers(settingsMidView);
+            }
         }
 
         public override void BackButtonWasPressed(HMUI.ViewController topViewController) => Close();

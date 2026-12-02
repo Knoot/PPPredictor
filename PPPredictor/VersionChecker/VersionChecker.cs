@@ -19,19 +19,18 @@ namespace PPPredictor.VersionChecker
 #if (!DEBUG)
             try
             {
-                HttpClient client = new HttpClient();
-                client.DefaultRequestHeaders.Accept.Clear();
-                client.DefaultRequestHeaders.Accept.Add(
-                    new MediaTypeWithQualityHeaderValue("application/json"));
-                client.BaseAddress = new Uri(baseUrl);
-                VersionInfo version = null;
-                HttpResponseMessage response = await client.GetAsync(pageUrl);
-                if (response.IsSuccessStatusCode)
+                using (var client = new HttpClient())
                 {
-                    string result = await response.Content.ReadAsStringAsync();
-                    version = JsonConvert.DeserializeObject<VersionInfo>(result);
+                    client.DefaultRequestHeaders.Accept.Add(
+                        new MediaTypeWithQualityHeaderValue("application/json"));
+                    client.BaseAddress = new Uri(baseUrl);
+                    using (var response = await client.GetAsync(pageUrl))
+                    {
+                        if (!response.IsSuccessStatusCode) return string.Empty;
+                        string result = await response.Content.ReadAsStringAsync();
+                        return JsonConvert.DeserializeObject<VersionInfo>(result)?.NewestVersion ?? string.Empty;
+                    }
                 }
-                return version.NewestVersion;
             }
             catch
             {
