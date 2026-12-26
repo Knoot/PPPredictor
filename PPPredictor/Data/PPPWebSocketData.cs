@@ -15,6 +15,7 @@ namespace PPPredictor.Data
             data.userId = commandData.score.leaderboardPlayerInfo.id;
             data.pp = commandData.score.pp;
             data.score = commandData.score.baseScore;
+            data.scoreId = commandData.score.id;
             data.hash = $"{commandData.leaderboard.songHash}_{commandData.leaderboard.difficulty.gameMode}_{commandData.leaderboard.difficulty.difficulty}".ToUpper();
             return data;
         }
@@ -41,6 +42,7 @@ namespace PPPredictor.Data
 
     class PPPWsScoreSaberScore
     {
+        public long? id { get; set; }
         public double? pp;
         public long? baseScore;
         public WebSocketScoreCommandPlayerInfo leaderboardPlayerInfo;
@@ -55,6 +57,7 @@ namespace PPPredictor.Data
     #region beatleader
     class PPPWsBeatLeaderData : IPPPRawWebsocketData
     {
+        public long? id { get; set; }
         public int validContexts { get; set; }
         public string playerId { get; set; }
         public double? pp { get; set; }
@@ -71,6 +74,7 @@ namespace PPPredictor.Data
             data.userId = playerId;
             data.pp = pp;
             data.score = baseScore;
+            data.scoreId = id;
             data.hash = $"{leaderboard.song.hash}_SOLO{leaderboard.difficulty.modeName}_{leaderboard.difficulty.value}".ToUpper();
             return data;
         }

@@ -701,11 +701,14 @@ namespace PPPredictor.Utilities
 
         private async void RefreshAfterScore(string poolId, PPPScoreSetData data)
         {
+            bool sameProvider = data.leaderboardName == LeaderBoardName;
+            long? scoreId = sameProvider && data.scoreId > 0 ? data.scoreId : null;
             var expected = new PPPScoreSetData
             {
                 hash = data.hash,
-                pp = data.leaderboardName == LeaderBoardName ? data.pp : null,
-                score = leaderboardName == Leaderboard.AccSaber ? data.score : null
+                pp = sameProvider ? data.pp : null,
+                score = leaderboardName == Leaderboard.AccSaber || scoreId.HasValue ? data.score : null,
+                scoreId = scoreId
             };
             if (expected.pp.HasValue && expected.pp.Value <= 0) expected = null;
             else calculatorInstance.RegisterExpectedScore(leaderboardName, poolId, expected);
