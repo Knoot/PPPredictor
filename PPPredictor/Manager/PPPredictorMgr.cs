@@ -496,14 +496,14 @@ namespace PPPredictor.Utilities
             }
         }
 
-        public double GetPPAtPercentageForCalculator(Leaderboard leaderBoardName, double percentage, bool levelFailed, bool levelPaused, PPPBeatMapInfo beatMapInfo)
+        public double? GetPPAtPercentageForCalculator(Leaderboard leaderBoardName, double percentage, bool levelFailed, bool levelPaused, PPPBeatMapInfo beatMapInfo)
         {
             IPPPredictor predictor = _lsPPPredictor.Find(x => x.LeaderBoardName == leaderBoardName.ToString());
             if (predictor != null)
             {
-                return predictor.CalculatePPatPercentage(percentage, beatMapInfo, levelFailed, levelPaused); ;
+                return predictor.CalculatePPatPercentage(percentage, beatMapInfo, levelFailed, levelPaused);
             }
-            return 0;
+            return null;
         }
         public string GetPPSuffixForLeaderboard(Leaderboard leaderBoardName)
         {
@@ -546,14 +546,14 @@ namespace PPPredictor.Utilities
             return false;
         }
 
-        public double GetPPGainForCalculator(Leaderboard leaderBoardName, double pp)
+        public PPGainResult GetPPGainForCalculator(Leaderboard leaderBoardName, double? pp)
         {
             IPPPredictor predictor = _lsPPPredictor.Find(x => x.LeaderBoardName == leaderBoardName.ToString());
             if (predictor != null)
             {
-                return predictor.CalculatePPGain(pp); ;
+                return predictor.CalculatePPGain(pp);
             }
-            return 0;
+            return PPGainResult.Unknown;
         }
 
         public double? GetPersonalBest(Leaderboard leaderBoardName)

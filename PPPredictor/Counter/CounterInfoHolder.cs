@@ -147,35 +147,44 @@ namespace PPPredictor.Counter
                     maxPPReachedPrefix = "<color=\"yellow\">";
                     maxPPReachedSuffix = "</color>";
                 }
+                string FormatPP(string suffix) => maxPPReachedPrefix
+                    + PredictionText.Format(gamePlayInfo.pp, "F2", suffix, gamePlayInfo.isPpCached)
+                    + maxPPReachedSuffix;
+                string FormatGain(string suffix)
+                {
+                    string color = DisplayHelper.GetDisplayColor(gamePlayInfo.ppGain.GetValueOrDefault(), false, true);
+                    string value = PredictionText.Format(gamePlayInfo.ppGain, "F2", suffix, gamePlayInfo.isPpGainCached);
+                    return $"<color=\"{color}\">{value}</color>";
+                }
                 switch (Plugin.ProfileInfo.CounterDisplayType)
                 {
                     case CounterDisplayType.PP:
-                        ppText.text = $"{maxPPReachedPrefix}{gamePlayInfo.pp:F2}{gamePlayInfo.ppSuffix}{maxPPReachedSuffix}";
+                        ppText.text = FormatPP(gamePlayInfo.ppSuffix);
                         break;
                     case CounterDisplayType.PPAndGain:
-                        ppText.text = $"{maxPPReachedPrefix}{gamePlayInfo.pp:F2}{gamePlayInfo.ppSuffix}{maxPPReachedSuffix}";
-                        ppGainText.text = $"[<color=\"{DisplayHelper.GetDisplayColor(gamePlayInfo.ppGain, false, true)}\">{gamePlayInfo.ppGain:F2}{gamePlayInfo.ppSuffix}</color>]";
+                        ppText.text = FormatPP(gamePlayInfo.ppSuffix);
+                        ppGainText.text = $"[{FormatGain(gamePlayInfo.ppSuffix)}]";
                         break;
                     case CounterDisplayType.PPAndGainNoBrackets:
-                        ppText.text = $"{maxPPReachedPrefix}{gamePlayInfo.pp:F2}pp{maxPPReachedSuffix}";
-                        ppGainText.text = $"<color=\"{DisplayHelper.GetDisplayColor(gamePlayInfo.ppGain, false, true)}\">{gamePlayInfo.ppGain:F2}{gamePlayInfo.ppSuffix}</color>";
+                        ppText.text = FormatPP("pp");
+                        ppGainText.text = FormatGain(gamePlayInfo.ppSuffix);
                         break;
                     case CounterDisplayType.GainNoBrackets:
-                        ppGainText.text = $"<color=\"{DisplayHelper.GetDisplayColor(gamePlayInfo.ppGain, false, true)}\">{gamePlayInfo.ppGain:F2}{gamePlayInfo.ppSuffix}</color>";
+                        ppGainText.text = FormatGain(gamePlayInfo.ppSuffix);
                         break;
                     case CounterDisplayType.PPNoSuffix:
-                        ppText.text = $"{maxPPReachedPrefix}{gamePlayInfo.pp:F2}{maxPPReachedSuffix}";
+                        ppText.text = FormatPP(string.Empty);
                         break;
                     case CounterDisplayType.PPAndGainNoSuffix:
-                        ppText.text = $"{maxPPReachedPrefix}{gamePlayInfo.pp:F2}{maxPPReachedSuffix}";
-                        ppGainText.text = $"[<color=\"{DisplayHelper.GetDisplayColor(gamePlayInfo.ppGain, false, true)}\">{gamePlayInfo.ppGain:F2}</color>]";
+                        ppText.text = FormatPP(string.Empty);
+                        ppGainText.text = $"[{FormatGain(string.Empty)}]";
                         break;
                     case CounterDisplayType.PPAndGainNoBracketsNoSuffix:
-                        ppText.text = $"{maxPPReachedPrefix}{gamePlayInfo.pp:F2}{maxPPReachedSuffix}";
-                        ppGainText.text = $"<color=\"{DisplayHelper.GetDisplayColor(gamePlayInfo.ppGain, false, true)}\">{gamePlayInfo.ppGain:F2}</color>";
+                        ppText.text = FormatPP(string.Empty);
+                        ppGainText.text = FormatGain(string.Empty);
                         break;
                     case CounterDisplayType.GainNoBracketsNoSuffix:
-                        ppGainText.text = $"<color=\"{DisplayHelper.GetDisplayColor(gamePlayInfo.ppGain, false, true)}\">{gamePlayInfo.ppGain:F2}</color>";
+                        ppGainText.text = FormatGain(string.Empty);
                         break;
                     default:
                         break;

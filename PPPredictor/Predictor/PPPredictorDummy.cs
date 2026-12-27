@@ -50,14 +50,14 @@ namespace PPPredictor.Utilities
             return;
         }
 
-        public double CalculatePPatPercentage(double percentage, PPPBeatMapInfo beatMapInfo, bool levelFailed = false, bool levelPaused = false)
+        public double? CalculatePPatPercentage(double percentage, PPPBeatMapInfo beatMapInfo, bool levelFailed = false, bool levelPaused = false)
         {
-            return 0D;
+            return null;
         }
 
-        public double CalculatePPGain(double pp)
+        public PPGainResult CalculatePPGain(double? pp)
         {
-            return 0D;
+            return PPGainResult.Unknown;
         }
 
         public void ChangeGameplayModifiers(GameplaySetupViewController gameplaySetupViewController)

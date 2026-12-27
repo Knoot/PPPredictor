@@ -214,7 +214,7 @@ namespace PPPredictor.Utilities
             }
             _beatMapInfoLoadingStarted = DateTime.Now;
             _currentBeatMapInfo = new PPPBeatMapInfo(selectedBeatmapLevel != null ? Collections.GetCustomLevelHash(selectedBeatmapLevel.levelID) : null, Converter.Converter.ConvertBeatmapKey(beatmapKey));
-            SendDisplayImproveInfo("loading...", true);
+            CalculatePP();
             await AutoSelectMapPoolForBeatMapInfo();
             if (requestVersion != _beatMapInfoRequestVersion) return;
             await UpdateCurrentBeatMapInfos();
@@ -372,10 +372,10 @@ namespace PPPredictor.Utilities
             OnMapPoolRefreshed?.Invoke(this, null);
         }
         #endregion
-        public double CalculatePPatPercentage(double percentage, PPPBeatMapInfo beatMapInfo, bool levelFailed = false, bool levelPaused = false)
+        public double? CalculatePPatPercentage(double percentage, PPPBeatMapInfo beatMapInfo, bool levelFailed = false, bool levelPaused = false)
         {
-            var v = calculatorInstance.CalculatePPatPercentage(leaderboardName, currentMapPool.Id, beatMapInfo, percentage, levelFailed, levelPaused);
-            return v;
+            if (!_isBeatMapInfoLoaded) return null;
+            return calculatorInstance.CalculateRawPPForPrediction(leaderboardName, currentMapPool.Id, beatMapInfo, percentage, levelFailed, levelPaused);
         }
 
         public double CalculateMaxPP()
@@ -395,10 +395,11 @@ namespace PPPredictor.Utilities
             return beatmapKey?.serializedName?.Contains(Core.Constants.OldDots) ?? false;
         }
 
-        public double CalculatePPGain(double pp)
+        public PPGainResult CalculatePPGain(double? pp)
         {
-            PPGainResult ppGainResult = calculatorInstance.GetPlayerScorePPGain(leaderboardName, currentMapPool.Id, _currentBeatMapInfo.SelectedMapSearchString, pp);
-            return ppGainResult.PpDisplayValue;
+            return pp.HasValue
+                ? calculatorInstance.GetPlayerScorePPGain(leaderboardName, currentMapPool.Id, _currentBeatMapInfo.SelectedMapSearchString, pp.Value)
+                : PPGainResult.Unknown;
         }
 
         public bool IsRanked()
@@ -443,33 +444,35 @@ namespace PPPredictor.Utilities
             if (!_isBeatMapInfoLoaded)
             {
                 _rankTimer.Stop();
-                _ppDisplay = new DisplayPPInfo { ImproveData = "loading..." };
+                _ppDisplay = new DisplayPPInfo
+                {
+                    PPRaw = PredictionText.Unavailable,
+                    PPGain = PredictionText.Unavailable,
+                    ImproveData = "loading..."
+                };
                 SendDisplayImproveInfo(_ppDisplay.ImproveData, true);
                 DisplayRankGain(null, _ppDisplay);
                 return;
             }
             if (_currentBeatMapInfo.MaxPP == -1) _currentBeatMapInfo.MaxPP = CalculateMaxPP();
-            double pp = CalculatePPatPercentage(_percentage, _currentBeatMapInfo);
-            _ppGainResult = calculatorInstance.GetPlayerScorePPGain(leaderboardName, currentMapPool.Id, _currentBeatMapInfo.SelectedMapSearchString, pp);
-            double ppGains = PPCalculator.Zeroizer(_ppGainResult.PpDisplayValue);
+            double? pp = CalculatePPatPercentage(_percentage, _currentBeatMapInfo);
+            _ppGainResult = CalculatePPGain(pp);
+            double? ppGains = _ppGainResult.HasGain ? PPCalculator.Zeroizer(_ppGainResult.PpDisplayValue) : (double?)null;
+            bool rawCached = _currentBeatMapInfo.MapInfoRefreshFailed;
             _ppDisplay = new DisplayPPInfo();
+            _ppDisplay.PPRaw = PredictionText.Format(pp, "F2", PPSuffix, rawCached);
             if (_currentBeatMapInfo.MaxPP > 0 && pp >= _currentBeatMapInfo.MaxPP)
             {
-                _ppDisplay.PPRaw = $"<color=\"yellow\">{pp:F2}{PPSuffix}</color>";
+                _ppDisplay.PPRaw = $"<color=\"yellow\">{_ppDisplay.PPRaw}</color>";
             }
-            else
-            {
-                _ppDisplay.PPRaw = $"{pp:F2}{PPSuffix}";
-            }
-            _ppDisplay.PPGain = $"{ppGains:+0.##;-0.##;0}{PPSuffix}";
-            _ppDisplay.PPGainDiffColor = DisplayHelper.GetDisplayColor(ppGains, false, true);
+            _ppDisplay.PPGain = PredictionText.Format(ppGains, "+0.##;-0.##;0", PPSuffix, rawCached || _ppGainResult.Status == PPGainStatus.Cached);
+            _ppDisplay.PPGainDiffColor = DisplayHelper.GetDisplayColor(ppGains.GetValueOrDefault(), false, true);
             _ppDisplay.ImproveData = GetImproveDataDisplay();
             SendDisplayImproveInfo(_ppDisplay.ImproveData, IsImproveDataLoadingDisplay(_ppDisplay.ImproveData));
 
             DisplayRankGain(null, _ppDisplay);
-            //Restart rank calculation timer
             _rankTimer.Stop();
-            _rankTimer.Start();
+            if (_ppGainResult.HasGain) _rankTimer.Start();
         }
 
         public void RefreshImproveData()
@@ -527,9 +530,17 @@ namespace PPPredictor.Utilities
                 return calculatorInstance.HasDataRefreshFailed(leaderboardName, currentMapPool.Id) ? "load failed" : "loading...";
             }
 
-            string dataStatus = _currentBeatMapInfo.MapInfoRefreshFailed || calculatorInstance.HasDataRefreshFailed(leaderboardName, currentMapPool.Id) ? "cached: " : string.Empty;
-
-            double? rawPP = FindRawPPForWeightedGain(ImproveDataTargetWeightedPP, maxPP);
+            bool cached = _currentBeatMapInfo.MapInfoRefreshFailed;
+            bool gainUnavailable = false;
+            double? rawPP = ImproveTargetSearch.FindRawPP(candidate =>
+            {
+                var gain = CalculatePPGain(candidate);
+                cached |= gain.Status == PPGainStatus.Cached;
+                gainUnavailable |= !gain.HasGain;
+                return gain.HasGain ? gain.PpGainWeighted : double.NaN;
+            }, ImproveDataTargetWeightedPP, maxPP);
+            if (gainUnavailable) return "unavailable";
+            string dataStatus = cached ? "cached: " : string.Empty;
             if (!rawPP.HasValue)
             {
                 return $"{dataStatus}{ImproveDataTargetWeightedPP:F2}{PPSuffix} = >{maxPP:F2}{PPSuffix} (?%)";
@@ -560,17 +571,10 @@ namespace PPPredictor.Utilities
             return _hasSelectedBeatMap && (ScoreProgressText != null || !_isBeatMapInfoLoaded || improveData == "loading...");
         }
 
-        private double? FindRawPPForWeightedGain(double targetWeightedPP, double maxPP)
-        {
-            return ImproveTargetSearch.FindRawPP(rawPP =>
-                calculatorInstance.GetPlayerScorePPGain(leaderboardName, currentMapPool.Id,
-                    _currentBeatMapInfo.SelectedMapSearchString, rawPP).PpGainWeighted, targetWeightedPP, maxPP);
-        }
-
         private double? FindPercentageForRawPP(double targetRawPP)
         {
             return ImproveTargetSearch.FindDisplayedPercentage(
-                percentage => CalculatePPatPercentage(percentage, _currentBeatMapInfo), targetRawPP);
+                percentage => CalculatePPatPercentage(percentage, _currentBeatMapInfo) ?? double.NaN, targetRawPP);
         }
 
         private void OnRankTimerElapsed(object sender, ElapsedEventArgs e)
@@ -580,7 +584,7 @@ namespace PPPredictor.Utilities
 
         private async void UpdateRankPrediction()
         {
-            if (!_hasSelectedBeatMap || !_isBeatMapInfoLoaded || _rankGainRunning) return;
+            if (_disposed || currentMapPool == null || !_hasSelectedBeatMap || !_isBeatMapInfoLoaded || _rankGainRunning || !_ppGainResult.HasGain) return;
             int version = _predictionVersion;
             string poolId = currentMapPool.Id;
             var display = _ppDisplay;
@@ -596,7 +600,7 @@ namespace PPPredictor.Utilities
             finally
             {
                 _rankGainRunning = false;
-                if (version != _predictionVersion && _hasSelectedBeatMap && _isBeatMapInfoLoaded) _rankTimer.Start();
+                if (!_disposed && version != _predictionVersion && _hasSelectedBeatMap && _isBeatMapInfoLoaded && _ppGainResult.HasGain) _rankTimer.Start();
             }
         }
 
@@ -629,6 +633,11 @@ namespace PPPredictor.Utilities
                 {
                     ppDisplay.PredictedCountryRank = "...";
                     ppDisplay.PredictedCountryRankDiff = "?";
+                }
+                if (_currentBeatMapInfo.MapInfoRefreshFailed || _ppGainResult.Status == PPGainStatus.Cached)
+                {
+                    if (rankGainResult.HasGlobalRank) ppDisplay.PredictedRank = "~" + ppDisplay.PredictedRank;
+                    if (rankGainResult.HasCountryRank) ppDisplay.PredictedCountryRank = "~" + ppDisplay.PredictedCountryRank;
                 }
             }
             else

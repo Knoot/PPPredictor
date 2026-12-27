@@ -22,10 +22,10 @@ namespace PPPredictor.Interfaces
         Task RunFullScoreSync(string poolId, CancellationToken cancellation);
         Task CheckSyncConfirmations();
         void ResetDisplay(bool resetAll);
-        double CalculatePPatPercentage(double percentage, PPPBeatMapInfo beatMapInfo, bool levelFailed = false, bool levelPaused = false);
+        double? CalculatePPatPercentage(double percentage, PPPBeatMapInfo beatMapInfo, bool levelFailed = false, bool levelPaused = false);
         double CalculateMaxPP();
         PPPBeatMapInfo GetModifiedBeatMapInfo(GameplayModifiers gameplayModifiers, bool levelFailed = false, bool levelPaused = false);
-        double CalculatePPGain(double pp);
+        PPGainResult CalculatePPGain(double? pp);
         bool IsRanked();
 
         double? GetPersonalBest();

@@ -1,6 +1,4 @@
 ﻿using Newtonsoft.Json;
-using PPPredictor.Core.DataType;
-using PPPredictor.Data;
 using PPPredictor.Interfaces;
 using System;
 using System.Collections.Generic;
@@ -93,10 +91,10 @@ namespace PPPredictor.Utilities
 
                 gamePlayInfo = new GamePlayInfo();
                 gamePlayInfo.scoreboardCount = GetActiveScoreboardsCount();
-                if (ShowScoreSaber()) gamePlayInfo.lsInfo.Add(new LeaderBoardGameplayInfo(Leaderboard.ScoreSaber, ppPredictorMgr, setupData.gameplayModifiers));
-                if (ShowBeatLeader()) gamePlayInfo.lsInfo.Add(new LeaderBoardGameplayInfo(Leaderboard.BeatLeader, ppPredictorMgr, setupData.gameplayModifiers));
-                if (ShowHitBloq()) gamePlayInfo.lsInfo.Add(new LeaderBoardGameplayInfo(Leaderboard.HitBloq, ppPredictorMgr, setupData.gameplayModifiers));
-                if (ShowAccSaber()) gamePlayInfo.lsInfo.Add(new LeaderBoardGameplayInfo(Leaderboard.AccSaber, ppPredictorMgr, setupData.gameplayModifiers));
+                if (ShowScoreSaber()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.ScoreSaber));
+                if (ShowBeatLeader()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.BeatLeader));
+                if (ShowHitBloq()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.HitBloq));
+                if (ShowAccSaber()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.AccSaber));
 
                 maxPossibleScore = ScoreModel.ComputeMaxMultipliedScoreForBeatmap(setupData.transformedBeatmapData);
                 scoreController.scoreDidChangeEvent += ScoreController_scoreDidChangeEvent;
@@ -202,14 +200,32 @@ namespace PPPredictor.Utilities
             foreach (LeaderBoardGameplayInfo gamePlayInfo in gamePlayInfo.lsInfo)
             {
                 gamePlayInfo.percentage = percentage;
-                gamePlayInfo.pp = ppPredictorMgr.GetPPAtPercentageForCalculator(gamePlayInfo.leaderboard, percentage, _levelFailed, _levelPause, _levelFailed ? gamePlayInfo.failedBeatMapInfo : gamePlayInfo.modifiedBeatMapInfo);
-                gamePlayInfo.ppGain = Math.Round(ppPredictorMgr.GetPPGainForCalculator(gamePlayInfo.leaderboard, gamePlayInfo.pp), 2);
+                var map = _levelFailed ? gamePlayInfo.failedBeatMapInfo : gamePlayInfo.modifiedBeatMapInfo;
+                double? pp = ppPredictorMgr.GetPPAtPercentageForCalculator(gamePlayInfo.leaderboard, percentage, _levelFailed, _levelPause, map);
+                var gain = ppPredictorMgr.GetPPGainForCalculator(gamePlayInfo.leaderboard, pp);
+                gamePlayInfo.SetPrediction(pp, gain, map?.MapInfoRefreshFailed == true);
                 if (gamePlayInfo.maxPP == -1) gamePlayInfo.maxPP = ppPredictorMgr.GetMaxPPForCalculator(gamePlayInfo.leaderboard);
             }
             OnGameplayInfoChanged?.Invoke(this, gamePlayInfo);
         }
 
         #region calculations
+        private LeaderBoardGameplayInfo CreateLeaderboardInfo(Leaderboard leaderboard)
+        {
+            return new LeaderBoardGameplayInfo
+            {
+                leaderboard = leaderboard,
+                modifiedBeatMapInfo = ppPredictorMgr.GetModifiedBeatMapInfo(leaderboard, setupData.gameplayModifiers),
+                failedBeatMapInfo = ppPredictorMgr.GetModifiedBeatMapInfo(leaderboard, setupData.gameplayModifiers, levelFailed: true),
+                ppSuffix = ppPredictorMgr.GetPPSuffixForLeaderboard(leaderboard),
+                targetPercentage = ppPredictorMgr.GetPercentage(),
+                maxPP = ppPredictorMgr.GetMaxPPForCalculator(leaderboard),
+                personalBest = ppPredictorMgr.GetPersonalBest(leaderboard),
+                iconPath = ppPredictorMgr.GetMapPoolIcon(leaderboard),
+                isRanked = ppPredictorMgr.IsRanked(leaderboard)
+            };
+        }
+
         private int GetActiveScoreboardsCount()
         {
             return new[] { ShowScoreSaber(), ShowBeatLeader(), ShowHitBloq(), ShowAccSaber() }.Count(func => func);
@@ -316,75 +332,4 @@ namespace PPPredictor.Utilities
         #endregion
     }
 
-    internal class GamePlayInfo
-    {
-        public int scoreboardCount = 0;
-        public List<LeaderBoardGameplayInfo> lsInfo = new List<LeaderBoardGameplayInfo>();
-    }
-
-    internal class LeaderBoardGameplayInfo
-    {
-        public Leaderboard leaderboard;
-        public double ppGain;
-        public double pp;
-        public double maxPP;
-        public double targetPercentage;
-        public double percentage;
-        public PPPBeatMapInfo modifiedBeatMapInfo;
-        public PPPBeatMapInfo failedBeatMapInfo;
-        public string ppSuffix;
-        public double? personalBest;
-        public string iconPath;
-        public bool isRanked;
-
-        public LeaderBoardGameplayInfo(Leaderboard leaderboard, IPPPredictorMgr ppPredictorMgr, GameplayModifiers gameplayModifiers)
-        {
-            modifiedBeatMapInfo = ppPredictorMgr.GetModifiedBeatMapInfo(leaderboard, gameplayModifiers);
-            failedBeatMapInfo = ppPredictorMgr.GetModifiedBeatMapInfo(leaderboard, gameplayModifiers, levelFailed: true);
-            ppSuffix = ppPredictorMgr.GetPPSuffixForLeaderboard(leaderboard);
-            this.leaderboard = leaderboard;
-            this.ppGain = 0;
-            this.pp = 0;
-            this.percentage = 0;
-            this.targetPercentage = ppPredictorMgr.GetPercentage();
-            this.maxPP = ppPredictorMgr.GetMaxPPForCalculator(leaderboard);
-            this.personalBest = ppPredictorMgr.GetPersonalBest(leaderboard);
-            this.iconPath = ppPredictorMgr.GetMapPoolIcon(leaderboard);
-            this.isRanked = ppPredictorMgr.IsRanked(leaderboard);
-        }
-    }
-
-    internal class MessageContainer
-    {
-        public string messageType;
-        public List<SimplifiedData> payload = new List<SimplifiedData>();
-    }
-
-    internal class SimplifiedData
-    {
-        public SimplifiedData(LeaderBoardGameplayInfo info)
-        {
-            leaderboardName = info.leaderboard.ToString();
-            pp = info.pp;
-            ppGain = info.ppGain;
-            maxPP = info.maxPP;
-            targetPercentage = info.targetPercentage;
-            percentage = info.percentage;
-            ppSuffix = info.ppSuffix;
-            personalBest = info.personalBest;
-            iconPath = info.iconPath;
-            isRanked = info.isRanked;
-        }
-
-        public string leaderboardName;
-        public double pp;
-        public double ppGain;
-        public double maxPP;
-        public double targetPercentage;
-        public double percentage;
-        public string ppSuffix;
-        public double? personalBest;
-        public string iconPath;
-        public bool isRanked;
-    }
 }

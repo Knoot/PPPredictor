@@ -10,5 +10,8 @@
     <PackageReference Include="MSTest" Version="3.6.1" />
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
     <Compile Include="..\PPPredictor\Manager\MainMenuMgr.cs" Link="Application\MainMenuMgr.cs" />
+    <Compile Include="..\PPPredictor\Data\GamePlayInfo.cs" Link="Application\GamePlayInfo.cs" />
+    <Compile Include="..\PPPredictor\Utilities\PredictionText.cs" Link="Application\PredictionText.cs" />
+    <ProjectReference Include="..\PPPredictor.Core\PPPredictor.Core\PPPredictor.Core.csproj" />
   </ItemGroup>
 </Project>

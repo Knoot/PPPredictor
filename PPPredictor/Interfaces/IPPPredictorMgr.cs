@@ -52,7 +52,7 @@ namespace PPPredictor.Interfaces
 
         void ResetDisplay(bool resetAll);
 
-        double GetPPAtPercentageForCalculator(Leaderboard leaderBoardName, double percentage, bool levelFailed, bool levelPaused, PPPBeatMapInfo beatMapInfo);
+        double? GetPPAtPercentageForCalculator(Leaderboard leaderBoardName, double percentage, bool levelFailed, bool levelPaused, PPPBeatMapInfo beatMapInfo);
 
         double? GetPersonalBest(Leaderboard leaderBoardName);
 
@@ -64,7 +64,7 @@ namespace PPPredictor.Interfaces
 
         bool IsRanked(Leaderboard leaderBoardName);
 
-        double GetPPGainForCalculator(Leaderboard leaderBoardName, double pp);
+        PPGainResult GetPPGainForCalculator(Leaderboard leaderBoardName, double? pp);
 
         string GetLeaderboardIcon(Leaderboard leaderBoardName);
         string GetMapPoolIcon(Leaderboard leaderBoardName);
