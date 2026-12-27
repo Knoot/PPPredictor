@@ -9,6 +9,7 @@
     <dropdown-list-setting text='PP gain calculation' value='general-pp-gain-calculation' choices='general-pp-gain-calculation-options' bind-value='true' apply-on-change='true'/>
     <slider-setting text='Highlight loss threshold' value='general-raw-pp-loss-highlight-threshold' hover-hint='Highlight PP loss yellow if the loss is between the selected value an 0. Only works with raw pp gain calculation.' min='-100' max='0' increment='1' bind-value='true' apply-on-change='true' integer-only='true'/>
     <text text='Leaderboard Specific Settings' italics='true' align='Center' font-size='4' />
+    <slider-setting text='ScoreSaber PPv3 cache (hours)' value='ss-v3-cache-hours' hover-hint='Cache map ratings and curves for up to this many hours. A detected reweight invalidates them earlier.' min='1' max='168' increment='1' bind-value='true' apply-on-change='true' integer-only='true'/>
     <text text='HitBloq' italics='true' align='Center' font-size='3' />
     <dropdown-list-setting text='Map pool sorting' value='hitbloq-mappool-sorting' choices='hitbloq-mappool-sorting-options' bind-value='true' apply-on-change='true'/>
     <text text='AccSaber' italics='true' align='Center' font-size='3' />

@@ -28,6 +28,8 @@ namespace PPPredictor.Utilities
         public double? personalBest { get; set; }
         public string iconPath { get; set; }
         public bool isRanked { get; set; }
+        internal bool IsScoreSaberV3 { get; set; }
+        internal Func<double, PPGainResult> V3Gain { get; set; }
 
         public void SetPrediction(double? rawPP, PPGainResult gain, bool rawCached)
         {
@@ -49,6 +51,7 @@ namespace PPPredictor.Utilities
         public SimplifiedData(LeaderBoardGameplayInfo info)
         {
             leaderboardName = info.leaderboard.ToString();
+            if (info.IsScoreSaberV3) realmId = 2;
             pp = info.pp;
             ppGain = info.ppGain;
             maxPP = pp.HasValue && info.maxPP >= 0 && !double.IsInfinity(info.maxPP) ? info.maxPP : (double?)null;
@@ -63,6 +66,8 @@ namespace PPPredictor.Utilities
         }
 
         public string leaderboardName;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public int? realmId;
         // Overlay clients may coerce JSON null to a numeric zero.
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public double? pp;

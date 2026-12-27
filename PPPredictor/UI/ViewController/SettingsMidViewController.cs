@@ -166,6 +166,17 @@ namespace PPPredictor.UI.ViewController
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplaySessionValues)));
             }
         }
+        [UIValue("ss-v3-cache-hours")]
+        public int ScoreSaberV3CacheHours
+        {
+            get => Plugin.ProfileInfo.ScoreSaberV3CacheHours;
+            set
+            {
+                Plugin.ProfileInfo.ScoreSaberV3CacheHours = Math.Max(1, Math.Min(168, value));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ScoreSaberV3CacheHours)));
+            }
+        }
+
         [UIValue("reset-session-hours")]
         public int ResetSessionHours
         {
@@ -331,6 +342,7 @@ namespace PPPredictor.UI.ViewController
         {
             DisplaySessionValues = Plugin.ProfileInfo.DisplaySessionValues;
             ResetSessionHours = Plugin.ProfileInfo.ResetSessionHours;
+            ScoreSaberV3CacheHours = Plugin.ProfileInfo.ScoreSaberV3CacheHours;
             CounterDisplayType = EnumHelper.CounterDisplayTypeGetDisplayValue(Plugin.ProfileInfo.CounterDisplayType);
             CounterUseIcons = Plugin.ProfileInfo.CounterUseIcons;
             CounterUseCustomMapPoolIcons = Plugin.ProfileInfo.CounterUseCustomMapPoolIcons;

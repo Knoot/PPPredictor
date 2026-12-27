@@ -4,6 +4,8 @@ using IPA.Utilities;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using PPPredictor.Core;
+using PPPredictor.Core.DataType.MapPool;
+using V3 = PPPredictor.Core.API.ScoreSaberV3Api;
 using PPPredictor.Core.DataType.LeaderBoard;
 using PPPredictor.Data;
 using PPPredictor.UI;
@@ -33,7 +35,8 @@ namespace PPPredictor.Utilities
             protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization serialization)
             {
                 var property = base.CreateProperty(member, serialization);
-                if (member.DeclaringType == typeof(ProfileInfo) && member.Name == nameof(ProfileInfo.DctleaderBoardData)) property.Ignored = true;
+                if (member.DeclaringType == typeof(ProfileInfo) && (member.Name == nameof(ProfileInfo.DctleaderBoardData)
+                    || member.Name == nameof(ProfileInfo.ScoreSaberV3Pool))) property.Ignored = true;
                 return property;
             }
         }
@@ -46,6 +49,10 @@ namespace PPPredictor.Utilities
                 (path, error) => Plugin.Log?.Warn($"Unable to load profile {path}: {error.Message}"));
             if (info == null) return new ProfileInfo();
             if (info.ProfileInfoVersion < _profileInfoVersion) info.ResetCachedData();
+            else if (info.ScoreSaberV3Pool?.Id == V3.PoolId && info.DctleaderBoardData.TryGetValue("ScoreSaber", out var ss))
+                ss.DctMapPool[V3.PoolId] = info.ScoreSaberV3Pool;
+            info.ScoreSaberV3Pool = null;
+            if (info.ScoreSaberV3Selected == true) info.MapPoolSelection["ScoreSaber"] = V3.PoolId;
             return info;
         }
 
@@ -66,6 +73,16 @@ namespace PPPredictor.Utilities
         {
             try
             {
+                // An older mod must never load PPv3 scores into its legacy calculator.
+                if (data.TryGetValue("ScoreSaber", out var ss) && ss.DctMapPool.TryGetValue(V3.PoolId, out var v3))
+                {
+                    snapshot.ScoreSaberV3Pool = v3;
+                    var legacy = new LeaderboardData { DctMapPool = new Dictionary<string, PPPMapPool>(ss.DctMapPool) };
+                    legacy.DctMapPool.Remove(V3.PoolId);
+                    data = new Dictionary<string, LeaderboardData>(data) { ["ScoreSaber"] = legacy };
+                }
+                if (snapshot.MapPoolSelection.TryGetValue("ScoreSaber", out var selected) && selected == V3.PoolId)
+                    snapshot.MapPoolSelection["ScoreSaber"] = "-1";
                 snapshot.DctleaderBoardData = data;
                 snapshot.LastSessionReset = sessionReset;
                 snapshot.ProfileInfoVersion = _profileInfoVersion;

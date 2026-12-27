@@ -26,6 +26,7 @@ namespace PPPredictor.Utilities
         private bool _isSongStarted = false;
         private bool _isSongFinished = false;
         private GamePlayInfo gamePlayInfo;
+        private LeaderBoardGameplayInfo scoreSaberV3;
         private bool disposed;
 
         public event EventHandler OnPaused;
@@ -74,6 +75,9 @@ namespace PPPredictor.Utilities
             {
                 try
                 {
+                    maxPossibleScore = ScoreModel.ComputeMaxMultipliedScoreForBeatmap(setupData.transformedBeatmapData);
+                    scoreSaberV3 = ppPredictorMgr.CaptureScoreSaberV3(setupData.beatmapLevel, setupData.beatmapKey,
+                        setupData.gameplayModifiers, maxPossibleScore);
                     await ppPredictorMgr.UpdateCurrentBeatMapInfos(setupData.beatmapLevel, setupData.beatmapKey);
                 }
                 catch (Exception ex)
@@ -91,12 +95,11 @@ namespace PPPredictor.Utilities
 
                 gamePlayInfo = new GamePlayInfo();
                 gamePlayInfo.scoreboardCount = GetActiveScoreboardsCount();
-                if (ShowScoreSaber()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.ScoreSaber));
+                if (ShowScoreSaber()) gamePlayInfo.lsInfo.Add(scoreSaberV3 ?? CreateLeaderboardInfo(Leaderboard.ScoreSaber));
                 if (ShowBeatLeader()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.BeatLeader));
                 if (ShowHitBloq()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.HitBloq));
                 if (ShowAccSaber()) gamePlayInfo.lsInfo.Add(CreateLeaderboardInfo(Leaderboard.AccSaber));
 
-                maxPossibleScore = ScoreModel.ComputeMaxMultipliedScoreForBeatmap(setupData.transformedBeatmapData);
                 scoreController.scoreDidChangeEvent += ScoreController_scoreDidChangeEvent;
                 BS_Utils.Utilities.BSEvents.energyReachedZero += BSEvents_energyReachedZero;
                 CalculatePercentages();
@@ -146,6 +149,7 @@ namespace PPPredictor.Utilities
         private void BSEvents_energyReachedZero()
         {
             _levelFailed = true;
+            if (scoreSaberV3 != null) CalculatePercentages();
         }
         private void ScoreController_scoreDidChangeEvent(int arg1, int arg2)
         {
@@ -201,6 +205,14 @@ namespace PPPredictor.Utilities
             {
                 gamePlayInfo.percentage = percentage;
                 var map = _levelFailed ? gamePlayInfo.failedBeatMapInfo : gamePlayInfo.modifiedBeatMapInfo;
+                if (gamePlayInfo.IsScoreSaberV3)
+                {
+                    double value = Core.DataType.Curve.ScoreSaberV3Curve.Calculate(map, percentage, _levelFailed);
+                    double? raw = value >= 0 && !double.IsInfinity(value) ? value : (double?)null;
+                    var prediction = raw.HasValue ? gamePlayInfo.V3Gain?.Invoke(raw.Value) : null;
+                    gamePlayInfo.SetPrediction(raw, prediction ?? Core.DataType.PPGainResult.Unknown, false);
+                    continue;
+                }
                 double? pp = ppPredictorMgr.GetPPAtPercentageForCalculator(gamePlayInfo.leaderboard, percentage, _levelFailed, _levelPause, map);
                 var gain = ppPredictorMgr.GetPPGainForCalculator(gamePlayInfo.leaderboard, pp);
                 gamePlayInfo.SetPrediction(pp, gain, map?.MapInfoRefreshFailed == true);
@@ -238,7 +250,8 @@ namespace PPPredictor.Utilities
 
         private bool ShowScoreSaber()
         {
-            return Plugin.ProfileInfo.IsScoreSaberEnabled && ShowCounter(Leaderboard.ScoreSaber);
+            return Plugin.ProfileInfo.IsScoreSaberEnabled && (scoreSaberV3 == null ? ShowCounter(Leaderboard.ScoreSaber)
+                : scoreSaberV3.isRanked || !Plugin.ProfileInfo.CounterHideWhenUnranked);
         }
 
         private bool ShowBeatLeader()

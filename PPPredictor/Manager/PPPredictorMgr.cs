@@ -100,8 +100,10 @@ namespace PPPredictor.Utilities
                 }
                 lifetime.Token.ThrowIfCancellationRequested();
                 songDetails = await SongDetails.Init();
+                var settings = await Plugin.ProfileInfo.ParseToSetting();
+                settings.ScoreSaberV3MenuToken = () => fullSyncPause.Token;
                 var next = await CalculatorInstance.CreateAsync(
-                    await Plugin.ProfileInfo.ParseToSetting(),
+                    settings,
                     Plugin.ProfileInfo.DctleaderBoardData,
                     (PPPBeatMapInfo beatMapInfo) => ScoreSaberSongCoreLookUp(beatMapInfo), lifetime.Token
                 );
@@ -180,6 +182,7 @@ namespace PPPredictor.Utilities
                 if (!disposed)
                 {
                     RenewFullSyncToken();
+                    CheckV3OnMenuEntry();
                     PumpFullSyncs();
                 }
             }
@@ -206,11 +209,19 @@ namespace PPPredictor.Utilities
                 return;
             }
             if (!menuAvailable && menuSeen) CalculatorInstance?.SuppressMismatchAfterGameplay();
+            bool entering = !menuAvailable;
             menuAvailable = true;
             menuSeen = true;
             if (autosaveDeferred) QueueAutosave();
             RenewFullSyncToken();
+            if (entering) CheckV3OnMenuEntry();
             PumpFullSyncs();
+        }
+
+        private void CheckV3OnMenuEntry()
+        {
+            if (menuAvailable && !resetting)
+                foreach (var predictor in _lsPPPredictor.OfType<PPPredictor>()) predictor.CheckV3(true);
         }
 
         private void RenewFullSyncToken()
@@ -613,9 +624,13 @@ namespace PPPredictor.Utilities
             return new List<object>();
         }
 
+        public LeaderBoardGameplayInfo CaptureScoreSaberV3(BeatmapLevel level, BeatmapKey key, GameplayModifiers modifiers, int maxScore)
+            => _lsPPPredictor.OfType<PPPredictor>().FirstOrDefault(p => p.UsesV3)?.CaptureV3(level, key, modifiers, maxScore);
+
         public async Task UpdateCurrentBeatMapInfos(BeatmapLevel selectedBeatmapLevel, BeatmapKey beatmapKey)
         {
-            await Task.WhenAll(_lsPPPredictor.Select(predictor => predictor.UpdateCurrentBeatMapInfos(selectedBeatmapLevel, beatmapKey)));
+            await Task.WhenAll(_lsPPPredictor.Where(p => !(p is PPPredictor predictor && predictor.UsesV3))
+                .Select(p => p.UpdateCurrentBeatMapInfos(selectedBeatmapLevel, beatmapKey)));
         }
 
         public void Initialize()

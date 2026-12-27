@@ -53,6 +53,18 @@ namespace PPPredictor.UnitTest
             Assert.IsNull(invalidated.Property("ppGain"));
         }
 
+        [TestMethod]
+        public void OverlayIdentifiesPPv3WithoutChangingLegacyPayload()
+        {
+            var info = new LeaderBoardGameplayInfo { leaderboard = Leaderboard.ScoreSaber };
+            Assert.IsNull(Serialize(info).Property("realmId"));
+            info.IsScoreSaberV3 = true;
+            var v3 = Serialize(info);
+            Assert.AreEqual("ScoreSaber", v3.Value<string>("leaderboardName"));
+            Assert.AreEqual(2, v3.Value<int>("realmId"));
+            Assert.IsNull(v3.Property("pp"));
+        }
+
         private static JObject Serialize(LeaderBoardGameplayInfo info)
         {
             var message = new MessageContainer { messageType = "OnGameplayInfoChanged", payload = { new SimplifiedData(info) } };

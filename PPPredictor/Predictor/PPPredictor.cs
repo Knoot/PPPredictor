@@ -1,5 +1,6 @@
 ﻿using PPPredictor.Core;
 using PPPredictor.Core.Calculator;
+using V3 = PPPredictor.Core.API.ScoreSaberV3Api;
 using PPPredictor.Core.DataType;
 using PPPredictor.Core.DataType.BeatSaberEncapsulation;
 using PPPredictor.Core.DataType.LeaderBoard;
@@ -27,6 +28,8 @@ namespace PPPredictor.Utilities
         private float _percentage;
         private PPPBeatMapInfo _currentBeatMapInfo = new PPPBeatMapInfo();
         private bool _rankGainRunning = false;
+        internal bool UsesV3 => leaderboardName == Leaderboard.ScoreSaber && currentMapPool?.Id == V3.PoolId;
+        private bool v3CheckPending;
         private int _predictionVersion;
         private bool _isActive = false;
         private bool _isBeatMapInfoLoaded = false;
@@ -103,6 +106,13 @@ namespace PPPredictor.Utilities
             {
                 index = Math.Max(lsMapPools.FindIndex(x => x.Id == value), index);
             }
+            if (leaderboardName == Leaderboard.ScoreSaber && !Plugin.ProfileInfo.ScoreSaberV3Selected.HasValue
+                && lsMapPools.Any(p => p.Id == V3.PoolId))
+            {
+                index = lsMapPools.FindIndex(p => p.Id == V3.PoolId);
+                Plugin.ProfileInfo.ScoreSaberV3Selected = true;
+                Plugin.ProfileInfo.MapPoolSelection[leaderboardName.ToString()] = V3.PoolId;
+            }
             currentMapPool = lsMapPools[index];
             currentMapPool.SelectedByLoading = true;
 
@@ -164,11 +174,17 @@ namespace PPPredictor.Utilities
                     ++_beatMapInfoRequestVersion;
                     _isBeatMapInfoLoaded = false;
                     currentMapPool.SelectedByLoading = false;
+                    if (leaderboardName == Leaderboard.ScoreSaber)
+                    {
+                        _currentBeatMapInfo = new PPPBeatMapInfo(_currentBeatMapInfo.CustomLevelHash, _currentBeatMapInfo.BeatmapKey);
+                        SendDisplaySessionInfo(new DisplaySessionInfo());
+                    }
                     this.RefreshCurrentData(10, true);
                 }
                 if(currentMapPool != null)
                 {
                     Plugin.ProfileInfo.MapPoolSelection[leaderboardName.ToString()] = currentMapPool.Id;
+                    if (leaderboardName == Leaderboard.ScoreSaber) Plugin.ProfileInfo.ScoreSaberV3Selected = UsesV3;
                 }
                 SetActive(true, isCurrentMapPoolChanging);
             }
@@ -215,13 +231,18 @@ namespace PPPredictor.Utilities
             _beatMapInfoLoadingStarted = DateTime.Now;
             _currentBeatMapInfo = new PPPBeatMapInfo(selectedBeatmapLevel != null ? Collections.GetCustomLevelHash(selectedBeatmapLevel.levelID) : null, Converter.Converter.ConvertBeatmapKey(beatmapKey));
             CalculatePP();
+            if (UsesV3)
+            {
+                await Task.Delay(150, _refreshQueue.Token);
+                if (!inMenu() || requestVersion != _beatMapInfoRequestVersion) return;
+            }
             await AutoSelectMapPoolForBeatMapInfo();
             if (requestVersion != _beatMapInfoRequestVersion) return;
             await UpdateCurrentBeatMapInfos();
             if (requestVersion != _beatMapInfoRequestVersion) return;
             var needed = calculatorInstance.GetRequiredFullSync(leaderboardName, currentMapPool.Id);
             if (IsRanked() && needed != FullScoreSyncReason.None) requestFullSync(leaderboardName, currentMapPool.Id, needed);
-            if (calculatorInstance.RequiresScoreRefresh(leaderboardName, currentMapPool.Id))
+            if (!UsesV3 && calculatorInstance.RequiresScoreRefresh(leaderboardName, currentMapPool.Id))
                 await RefreshPoolData(currentMapPool.Id, 100, false, false, true, requestVersion);
             if (requestVersion != _beatMapInfoRequestVersion) return;
             CalculatePP();
@@ -390,6 +411,28 @@ namespace PPPredictor.Utilities
             return pppBeatMapInfo;
         }
 
+        internal LeaderBoardGameplayInfo CaptureV3(BeatmapLevel level, BeatmapKey key, GameplayModifiers modifiers, int maxScore)
+        {
+            var info = new LeaderBoardGameplayInfo
+            {
+                leaderboard = Leaderboard.ScoreSaber, IsScoreSaberV3 = true, iconPath = MapPoolIcon,
+                ppSuffix = PPSuffix, targetPercentage = _percentage, maxPP = -1
+            };
+            var converted = Converter.Converter.ConvertBeatmapKey(key);
+            string selected = PPCalculator.CreateSeachString(Collections.GetCustomLevelHash(level.levelID),
+                "Solo" + converted.serializedName, (int)converted.difficulty);
+            if (!_isBeatMapInfoLoaded || !IsRanked() || _currentBeatMapInfo.SelectedMapSearchString != selected
+                || !calculatorInstance.IsV3MapCurrent(_currentBeatMapInfo) || _currentBeatMapInfo.V3Map.MaxScore != maxScore)
+                return info;
+            info.isRanked = true;
+            info.modifiedBeatMapInfo = GetModifiedBeatMapInfo(modifiers);
+            info.failedBeatMapInfo = GetModifiedBeatMapInfo(modifiers, true);
+            info.maxPP = calculatorInstance.CalculateMaxPP(leaderboardName, V3.PoolId, info.modifiedBeatMapInfo);
+            info.V3Gain = calculatorInstance.CaptureV3Gain(selected, out var best);
+            info.personalBest = best;
+            return info;
+        }
+
         public bool IsOldDotsActive(Core.DataType.BeatSaberEncapsulation.BeatmapKey beatmapKey)
         {
             return beatmapKey?.serializedName?.Contains(Core.Constants.OldDots) ?? false;
@@ -518,6 +561,7 @@ namespace PPPredictor.Utilities
                     return "ratings updating";
             }
 
+            if (_currentBeatMapInfo.V3NoPP) return "no PP with these mods";
             double maxPP = CalculateMaxPP();
             if (maxPP <= 0 || double.IsNaN(maxPP) || double.IsInfinity(maxPP))
             {
@@ -585,6 +629,7 @@ namespace PPPredictor.Utilities
         private async void UpdateRankPrediction()
         {
             if (_disposed || currentMapPool == null || !_hasSelectedBeatMap || !_isBeatMapInfoLoaded || _rankGainRunning || !_ppGainResult.HasGain) return;
+            if (UsesV3 && !inMenu()) return;
             int version = _predictionVersion;
             string poolId = currentMapPool.Id;
             var display = _ppDisplay;
@@ -694,6 +739,12 @@ namespace PPPredictor.Utilities
             RunOnMainThread(() =>
             {
                 string poolId = currentMapPool.Id;
+                if (leaderboardName == Leaderboard.ScoreSaber)
+                {
+                    // Legacy socket PP has no realm. Re-read PPv3 instead of registering it as an expected score.
+                    CheckV3(true);
+                    if (UsesV3) return;
+                }
                 if (leaderboardName == Leaderboard.AccSaber)
                 {
                     foreach (var pool in calculatorInstance.GetMapPools(leaderboardName))
@@ -776,6 +827,7 @@ namespace PPPredictor.Utilities
                 try
                 {
                     _refreshQueue.Token.ThrowIfCancellationRequested();
+                    if (poolId == V3.PoolId && !inMenu()) { v3CheckPending = true; return; }
                     if (refreshStars && currentMapPool.Id == poolId && requestVersion == _beatMapInfoRequestVersion)
                         await UpdateCurrentBeatMapInfos();
                     var fullReason = calculatorInstance.GetRequiredFullSync(leaderboardName, poolId, expectedScore != null);
@@ -799,7 +851,8 @@ namespace PPPredictor.Utilities
                             _leaderboardInfo.LargePageSize, fetchOnePage, ProgressForPool(poolId), expectedScore,
                             allowFullRefresh: false);
                         _refreshQueue.Token.ThrowIfCancellationRequested();
-                        if (refreshProfile) await DisplaySession(resetSession, poolId);
+                        if (poolId == V3.PoolId) await RefreshInvalidV3Map();
+                        if (refreshProfile) await DisplaySession(resetSession, poolId, poolId != V3.PoolId || resetSession);
                         calculatorInstance.ObserveScoreRefresh(leaderboardName, poolId, inMenu());
                         if (calculatorInstance.GetPendingFullSyncs().Any(x => x.Board == leaderboardName && x.PoolId == poolId))
                             requestFullSync(leaderboardName, poolId, FullScoreSyncReason.None);
@@ -836,6 +889,7 @@ namespace PPPredictor.Utilities
                     Plugin.DebugPrint($"Full score sync: {LeaderBoardName}/{poolId}");
                     await calculatorInstance.SynchronizeScores(leaderboardName, poolId, cancellation, ProgressForPool(poolId));
                     cancellation.ThrowIfCancellationRequested();
+                    if (poolId == V3.PoolId) await RefreshInvalidV3Map();
                     await DisplaySession(false, poolId, false);
                     if (currentMapPool.Id == poolId) CalculatePP();
                 }
@@ -843,9 +897,37 @@ namespace PPPredictor.Utilities
             });
         }
 
+        private async Task RefreshInvalidV3Map()
+        {
+            if (!UsesV3 || !inMenu() || !_isBeatMapInfoLoaded || !(_currentBeatMapInfo.MapInfoRefreshFailed
+                || (_currentBeatMapInfo.V3Map != null && !calculatorInstance.IsV3MapCurrent(_currentBeatMapInfo)))) return;
+            _isBeatMapInfoLoaded = false;
+            CalculatePP();
+            await UpdateCurrentBeatMapInfos();
+        }
+
+        internal void CheckV3(bool force)
+        {
+            if (_disposed || leaderboardName != Leaderboard.ScoreSaber) return;
+            if (!UsesV3 && !calculatorInstance.HasScoreDataForPPGain(leaderboardName, V3.PoolId)) return;
+            v3CheckPending |= force;
+            if (!inMenu() || _refreshQueue.IsBusy || (!v3CheckPending && !calculatorInstance.IsV3TopDue())) return;
+            bool includeRecent = v3CheckPending;
+            v3CheckPending = false;
+            CheckV3InMenu(includeRecent);
+        }
+
+        private async void CheckV3InMenu(bool includeRecent)
+        {
+            try { await RefreshPoolData(V3.PoolId, 100, false, !includeRecent, true, _beatMapInfoRequestVersion); }
+            catch (OperationCanceledException) when (_disposed) { }
+            catch (Exception ex) { Plugin.ErrorPrint($"PPv3 refresh failed: {ex.Message}"); }
+        }
+
         public async Task CheckSyncConfirmations()
         {
             if (_disposed || !inMenu() || _refreshQueue.IsBusy) return;
+            CheckV3(false);
             foreach (var poolId in calculatorInstance.GetDueConfirmationPools(leaderboardName))
             {
                 if (_disposed || !inMenu()) return;
@@ -866,7 +948,7 @@ namespace PPPredictor.Utilities
             _isActive = setActive;
             if (setActive || hasPoolChanged)
             {
-                _ = DisplaySession(false);
+                _ = DisplaySession(false, refresh: !UsesV3);
                 CalculatePP();
                 RefreshScoreDataIfMissing();
             }

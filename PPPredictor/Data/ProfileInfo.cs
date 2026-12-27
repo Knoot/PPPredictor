@@ -110,6 +110,9 @@ namespace PPPredictor.Data
         public SVector3 ImproveDataPosition { get => _improveDataPosition; set => _improveDataPosition = value; }
         public SVector3 ImproveDataEulerAngles { get => _improveDataEulerAngles; set => _improveDataEulerAngles = value; }
         public bool ImproveDataUseTenPP { get; set; }
+        public int ScoreSaberV3CacheHours { get; set; } = 24;
+        public bool? ScoreSaberV3Selected { get; set; }
+        public PPPMapPool ScoreSaberV3Pool { get; set; }
         [DefaultValue(true)]
         public bool IsImproveDataPanelAttached { get => _isImproveDataPanelAttached; set => _isImproveDataPanelAttached = value; }
         public bool DisplaySessionValues { get => _displaySessionValues; set => _displaySessionValues = value; }
@@ -176,7 +179,11 @@ namespace PPPredictor.Data
                     LastSessionReset,
                     ResetSessionHours,
                     Path.Combine(UnityGame.UserDataPath, "Accsaber", "MapCache.json")
-                );
+                )
+                {
+                    ScoreSaberV3CachePath = Path.Combine(UnityGame.UserDataPath, "PPPredictor", "ScoreSaberV3"),
+                    ScoreSaberV3CacheDuration = TimeSpan.FromHours(Math.Max(1, Math.Min(168, ScoreSaberV3CacheHours)))
+                };
         }
     }
 }

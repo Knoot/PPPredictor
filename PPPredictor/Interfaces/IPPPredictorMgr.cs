@@ -75,6 +75,8 @@ namespace PPPredictor.Interfaces
 
         List<object> GetMapPoolsFromLeaderboard(Leaderboard leaderBoardName);
 
+        Utilities.LeaderBoardGameplayInfo CaptureScoreSaberV3(BeatmapLevel level, BeatmapKey key, GameplayModifiers modifiers, int maxScore);
+
         Task UpdateCurrentBeatMapInfos(BeatmapLevel selectedBeatmapLevel, BeatmapKey beatmap);
 
         void FindPoolWithSyncURL(IPlaylist playlist);

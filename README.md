@@ -7,7 +7,7 @@ A list/explanation of all options is available [here](https://github.com/no-1-no
 ### Leaderboards
 |Leaderboard|Prerequisite|Note|
 |--|--|--|
-|[ScoreSaber](https://scoresaber.com/)|ScorSsaber mod installed||
+|[ScoreSaber](https://scoresaber.com/)|ScoreSaber mod installed|PPv3 or Default|
 |[BeatLeader](https://beatleader.com)|Beatleader mod installed||
 |[HitBloq](https://hitbloq.com)|HitBloq mod installed||
 |[AccSaber](https://accsaber.com)|Scoresaber mod installed and AccSaber activated in PPPredictor options|No automatic reload of scores|
@@ -15,6 +15,14 @@ A list/explanation of all options is available [here](https://github.com/no-1-no
 
 ![image](https://github.com/user-attachments/assets/37aa8b9c-2617-4db5-a54a-66b5ee46a065)
 
+
+### ScoreSaber PPv3
+
+PPv3 is selected on the first launch after upgrading. Use the map pool dropdown to switch back to Default. Each mode keeps its own profile, session, personal bests and rankings.
+
+Selecting a ranked difficulty fetches its rating and individual PP curve from ScoreSaber v2. The disk cache lasts 24 hours by default (adjustable from 1 to 168 hours). The mod checks the top 100 at most once per hour per PPv3 profile. The last attempt is saved with the profile. Returning to the menu or reconnecting can still refresh recent scores. A full sync reads history by date and postpones the next top check for one hour. A changed PP value for the same score invalidates the PPv3 map cache and schedules a full score sync. Curves reload on demand. Changes outside the checked scores may go unnoticed until refresh.
+
+The counter uses the map and personal bests available at song start. A missing curve, mismatched maximum score, or unsupported positive-modifier curve leaves the prediction unavailable. Overlay messages keep the ScoreSaber name and add `realmId: 2` for PPv3.
 
 ### Counters+ (Optional)
 
