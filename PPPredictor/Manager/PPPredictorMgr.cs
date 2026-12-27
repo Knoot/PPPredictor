@@ -227,10 +227,9 @@ namespace PPPredictor.Utilities
             foreach (var predictor in _lsPPPredictor)
             {
                 if (!Enum.TryParse(predictor.LeaderBoardName, out Leaderboard board)) continue;
-                foreach (var pool in CalculatorInstance.GetMapPools(board))
-                    if (Equals(pool.Id, ((PPPMapPoolShort)predictor.CurrentMapPool).Id)
-                        || CalculatorInstance.HasScoreDataForPPGain(board, pool.Id) || CalculatorInstance.RequiresScoreRefresh(board, pool.Id))
-                        CalculatorInstance.RequestFullScoreSync(board, pool.Id, FullScoreSyncReason.Manual);
+                var selectedPoolId = ((PPPMapPoolShort)predictor.CurrentMapPool).Id;
+                foreach (string poolId in CalculatorInstance.GetScoreRefreshPoolIds(board, selectedPoolId))
+                    CalculatorInstance.RequestFullScoreSync(board, poolId, FullScoreSyncReason.Manual);
             }
             PumpFullSyncs();
         }

@@ -746,11 +746,9 @@ namespace PPPredictor.Utilities
                         _reconnectRefreshRequested = false;
                         int version = _beatMapInfoRequestVersion;
                         string selectedPool = currentMapPool.Id;
-                        foreach (var pool in calculatorInstance.GetMapPools(leaderboardName))
+                        foreach (string poolId in calculatorInstance.GetScoreRefreshPoolIds(leaderboardName, selectedPool))
                         {
-                            if (pool.Id != selectedPool && !calculatorInstance.HasScoreDataForPPGain(leaderboardName, pool.Id)
-                                && !calculatorInstance.RequiresScoreRefresh(leaderboardName, pool.Id)) continue;
-                            await RefreshPoolData(pool.Id, _leaderboardInfo.LargePageSize, pool.Id == selectedPool,
+                            await RefreshPoolData(poolId, _leaderboardInfo.LargePageSize, poolId == selectedPool,
                                 false, true, version);
                         }
                     }
@@ -894,7 +892,18 @@ namespace PPPredictor.Utilities
             {
                 string poolId = currentMapPool.Id;
                 IsDataLoading(true, poolId);
-                try { await calculatorInstance.UpdateMapPoolDetails(leaderboardName, poolId); }
+                try
+                {
+                    await calculatorInstance.UpdateMapPoolDetails(leaderboardName, poolId);
+                    if (_disposed || leaderboardName != Leaderboard.HitBloq) return;
+                    if (calculatorInstance.RequiresScoreRefresh(leaderboardName, poolId))
+                        requestFullSync(leaderboardName, poolId, FullScoreSyncReason.None);
+                    if (currentMapPool.Id == poolId && _isBeatMapInfoLoaded)
+                    {
+                        _currentBeatMapInfo.MaxPP = -1;
+                        CalculatePP();
+                    }
+                }
                 catch (OperationCanceledException) when (_disposed) { }
                 catch (Exception ex) { Plugin.ErrorPrint($"{LeaderBoardName} pool refresh failed: {ex.Message}"); }
                 finally { IsDataLoading(false, poolId); }
