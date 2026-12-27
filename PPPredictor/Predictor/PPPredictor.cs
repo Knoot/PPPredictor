@@ -706,6 +706,7 @@ namespace PPPredictor.Utilities
             var expected = new PPPScoreSetData
             {
                 hash = data.hash,
+                userId = data.userId,
                 pp = sameProvider ? data.pp : null,
                 score = leaderboardName == Leaderboard.AccSaber || scoreId.HasValue ? data.score : null,
                 scoreId = scoreId

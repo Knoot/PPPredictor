@@ -627,12 +627,15 @@ namespace PPPredictor.Utilities
         private void OnLevelCleared(StandardLevelScenesTransitionSetupDataSO transition, LevelCompletionResults results)
         {
             if (!Plugin.ProfileInfo.IsAccSaberEnabled || transition.practiceSettings != null || transition.beatmapLevel == null) return;
+            var calculator = CalculatorInstance;
+            if (calculator == null || calculator.IsDisposed || string.IsNullOrEmpty(calculator.PlatformAccountId)) return;
             string hash = SongCore.Collections.GetCustomLevelHash(transition.beatmapLevel.levelID);
             if (string.IsNullOrEmpty(hash)) return;
             var key = Converter.Converter.ConvertBeatmapKey(transition.beatmapKey);
             _websocketMgr.ScheduleAccSaberRefresh(new PPPScoreSetData
             {
                 leaderboardName = Leaderboard.AccSaber.ToString(),
+                userId = calculator.PlatformAccountId,
                 hash = PPCalculator.CreateSeachString(hash, "SOLO" + key.serializedName, (int)key.difficulty),
                 score = results.multipliedScore
             });

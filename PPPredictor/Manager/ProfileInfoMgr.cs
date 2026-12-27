@@ -83,7 +83,13 @@ namespace PPPredictor.Utilities
         internal static async void ResetSettings()
         {
             Plugin.ProfileInfo = new ProfileInfo();
-            PPPredictorMgr.CalculatorInstance.AssignSettings(await Plugin.ProfileInfo.ParseToSetting());
+            var calculator = PPPredictorMgr.CalculatorInstance;
+            var settings = await Plugin.ProfileInfo.ParseToSetting();
+            if (calculator == null || calculator.IsDisposed || calculator != PPPredictorMgr.CalculatorInstance) return;
+            if (calculator.PlatformAccountId != settings.PlatformAccountId)
+                Plugin.pppViewController?.ApplySettings();
+            else
+                calculator.AssignSettings(settings);
         }
 
         internal static void ResetCache()

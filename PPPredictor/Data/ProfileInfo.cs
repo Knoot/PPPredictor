@@ -162,16 +162,16 @@ namespace PPPredictor.Data
 
         public async Task<Settings> ParseToSetting()
         {
+            string platformUserId = (await Plugin.GetUserInfoBS()).platformUserId;
             return new Settings(
                     IsScoreSaberEnabled,
                     IsBeatLeaderEnabled,
                     IsHitBloqEnabled,
                     IsAccSaberEnabled,
-                    (await Plugin.GetUserInfoBS()).platformUserId,
+                    platformUserId,
                     PpGainCalculationType,
                     HitbloqMapPoolSorting,
-                    //Plugin.ProfileInfo.platformUserId,
-                    "",
+                    platformUserId,
                     RefetchMapInfoAfterDays,
                     LastSessionReset,
                     ResetSessionHours,
