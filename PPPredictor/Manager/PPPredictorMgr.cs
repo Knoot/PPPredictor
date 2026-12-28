@@ -33,6 +33,7 @@ namespace PPPredictor.Utilities
         private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         private readonly SynchronizationContext uiContext = SynchronizationContext.Current;
         private readonly Timer autosave;
+        private readonly Timer fullSyncRetry;
         private bool disposed, resetting;
         private int savePending;
         private bool autosaveDeferred;
@@ -68,6 +69,7 @@ namespace PPPredictor.Utilities
         {
             this._websocketMgr = new WebSocketMgr(this);
             autosave = new Timer(_ => QueueAutosave(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+            fullSyncRetry = new Timer(state => uiContext?.Post(_ => PumpFullSyncs(), null));
             _ = ResetPredictors(true);
         }
 
@@ -81,6 +83,7 @@ namespace PPPredictor.Utilities
             try
             {
                 fullSyncPause.Cancel();
+                fullSyncRetry.Change(Timeout.Infinite, Timeout.Infinite);
                 RefreshLeaderboardVisibilityByIPAPluginManager();
                 DisposePredictors();
                 var previous = CalculatorInstance;
@@ -205,6 +208,7 @@ namespace PPPredictor.Utilities
             {
                 menuAvailable = false;
                 fullSyncPause.Cancel();
+                fullSyncRetry.Change(Timeout.Infinite, Timeout.Infinite);
                 CalculatorInstance?.SuppressMismatchAfterGameplay();
                 return;
             }
@@ -260,7 +264,15 @@ namespace PPPredictor.Utilities
                 {
                     token.ThrowIfCancellationRequested();
                     var requests = CalculatorInstance.GetPendingFullSyncs();
-                    if (requests.Count == 0) break;
+                    if (requests.Count == 0)
+                    {
+                        var retryAt = CalculatorInstance.GetV3SnapshotRetryAtUtc();
+                        var delay = retryAt.HasValue
+                            ? TimeSpan.FromMilliseconds(Math.Max(0, (retryAt.Value - DateTime.UtcNow).TotalMilliseconds))
+                            : Timeout.InfiniteTimeSpan;
+                        fullSyncRetry.Change(delay, Timeout.InfiniteTimeSpan);
+                        break;
+                    }
                     var next = requests[0];
                     var predictor = _lsPPPredictor.FirstOrDefault(x => x.LeaderBoardName == next.Board.ToString());
                     if (predictor == null) break;
@@ -661,6 +673,7 @@ namespace PPPredictor.Utilities
             disposed = true;
             fullSyncPause.Cancel();
             autosave.Dispose();
+            fullSyncRetry.Dispose();
             lifetime.Cancel();
             BS_Utils.Utilities.BSEvents.levelCleared -= OnLevelCleared;
             DisposePredictors();

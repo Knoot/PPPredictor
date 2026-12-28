@@ -331,10 +331,12 @@ namespace PPPredictor.Utilities
             {
                 // Progress belongs to the score request, not the map selected while it runs.
                 if (version != _scoreProgressVersion) return;
+                // Reuse a displayed PPv3 estimate between pages. Only the score count changes.
+                bool updateDisplay = currentMapPool?.Id == poolId &&
+                    (!UsesV3 || _scoresTotal == 0 || _ppDisplay.ImproveData == ScoreProgressText);
                 _scoresLoaded = loaded;
                 _scoresTotal = total;
-                if (currentMapPool?.Id == poolId)
-                    SendImproveDataLoadingProgress(loaded, total);
+                if (updateDisplay) SendImproveDataLoadingProgress();
             });
         }
 
@@ -353,7 +355,7 @@ namespace PPPredictor.Utilities
         {
             if(_isActive) OnDisplayPPInfo?.Invoke(this, displayPPInfo);
         }
-        private void SendImproveDataLoadingProgress(int loadedScores, int totalScores)
+        private void SendImproveDataLoadingProgress()
         {
             if (!_hasSelectedBeatMap)
             {
@@ -365,7 +367,7 @@ namespace PPPredictor.Utilities
                 return;
             }
 
-            _ppDisplay.ImproveData = $"{LeaderBoardName}: {loadedScores:N0}/{totalScores:N0}";
+            _ppDisplay.ImproveData = GetImproveDataDisplay();
             SendDisplayImproveInfo(_ppDisplay.ImproveData, true);
             SendDisplayPPInfo(_ppDisplay);
         }
@@ -375,12 +377,6 @@ namespace PPPredictor.Utilities
             {
                 text = "no map selected";
                 isLoading = false;
-            }
-            else if (ScoreProgressText is string progress)
-            {
-                text = progress;
-                isLoading = true;
-                _ppDisplay.ImproveData = progress;
             }
             if (HasImproveData()) OnDisplayImproveInfo?.Invoke(this, new DisplayImproveInfo(LeaderBoardName, text, isLoading));
         }
@@ -491,7 +487,7 @@ namespace PPPredictor.Utilities
                 {
                     PPRaw = PredictionText.Unavailable,
                     PPGain = PredictionText.Unavailable,
-                    ImproveData = "loading..."
+                    ImproveData = ScoreProgressText ?? "loading..."
                 };
                 SendDisplayImproveInfo(_ppDisplay.ImproveData, true);
                 DisplayRankGain(null, _ppDisplay);
@@ -520,7 +516,7 @@ namespace PPPredictor.Utilities
 
         public void RefreshImproveData()
         {
-            if (_disposed || currentMapPool == null || _refreshQueue.IsBusy) return;
+            if (_disposed || currentMapPool == null || (!UsesV3 && _refreshQueue.IsBusy)) return;
             _ppDisplay.ImproveData = GetImproveDataDisplay();
             SendDisplayImproveInfo(_ppDisplay.ImproveData, IsImproveDataLoadingDisplay(_ppDisplay.ImproveData));
         }
@@ -532,13 +528,16 @@ namespace PPPredictor.Utilities
                 return string.Empty;
             }
             if (!_hasSelectedBeatMap) return "no map selected";
-            if (ScoreProgressText is string progress) return progress;
+            string progress = ScoreProgressText;
+            bool ranked = _isBeatMapInfoLoaded && IsRanked();
+            if (progress != null && (!UsesV3 || !ranked || _currentBeatMapInfo.V3NoPP))
+                return progress;
             if (!_isBeatMapInfoLoaded)
             {
                 return "loading...";
             }
-            if (_currentBeatMapInfo.MapInfoRefreshFailed && !IsRanked()) return "load failed";
-            if (!IsRanked())
+            if (_currentBeatMapInfo.MapInfoRefreshFailed && !ranked) return "load failed";
+            if (!ranked)
             {
                 if ((DateTime.Now - _beatMapInfoLoadingStarted).TotalSeconds < 2)
                 {
@@ -565,12 +564,20 @@ namespace PPPredictor.Utilities
             double maxPP = CalculateMaxPP();
             if (maxPP <= 0 || double.IsNaN(maxPP) || double.IsInfinity(maxPP))
             {
+                if (progress != null) return progress;
                 ReportUnavailableCalculation(maxPP);
                 return "unavailable";
             }
             _lastUnavailableCalculation = null;
-            if (!calculatorInstance.HasScoreDataForPPGain(leaderboardName, currentMapPool.Id))
+            Func<double, PPGainResult> evaluateGain = null;
+            if (UsesV3)
+                evaluateGain = calculatorInstance.CaptureV3ImproveGain(_currentBeatMapInfo, progress != null);
+            else if (calculatorInstance.HasScoreDataForPPGain(leaderboardName, currentMapPool.Id))
+                evaluateGain = candidate => CalculatePPGain(candidate);
+            if (evaluateGain == null)
             {
+                if (progress != null) return progress;
+                if (UsesV3 && calculatorInstance.GetV3SnapshotRetryAtUtc().HasValue) return "waiting for PPv3 sync";
                 return calculatorInstance.HasDataRefreshFailed(leaderboardName, currentMapPool.Id) ? "load failed" : "loading...";
             }
 
@@ -578,21 +585,22 @@ namespace PPPredictor.Utilities
             bool gainUnavailable = false;
             double? rawPP = ImproveTargetSearch.FindRawPP(candidate =>
             {
-                var gain = CalculatePPGain(candidate);
+                var gain = evaluateGain(candidate);
                 cached |= gain.Status == PPGainStatus.Cached;
                 gainUnavailable |= !gain.HasGain;
                 return gain.HasGain ? gain.PpGainWeighted : double.NaN;
             }, ImproveDataTargetWeightedPP, maxPP);
             if (gainUnavailable) return "unavailable";
-            string dataStatus = cached ? "cached: " : string.Empty;
+            string dataStatus = cached && !UsesV3 ? "cached: " : string.Empty;
+            string estimateMarker = cached && UsesV3 ? PredictionText.CachedMarker : string.Empty;
             if (!rawPP.HasValue)
             {
-                return $"{dataStatus}{ImproveDataTargetWeightedPP:F2}{PPSuffix} = >{maxPP:F2}{PPSuffix} (?%)";
+                return $"{dataStatus}{ImproveDataTargetWeightedPP:F2}{PPSuffix} = {estimateMarker}>{maxPP:F2}{PPSuffix} (?%)";
             }
 
             double? percentage = FindPercentageForRawPP(rawPP.Value);
             string percentageText = percentage.HasValue ? $"{percentage.Value:F2}%" : "?%";
-            return $"{dataStatus}{ImproveDataTargetWeightedPP:F2}{PPSuffix} = {rawPP.Value:F2}{PPSuffix} ({percentageText})";
+            return $"{dataStatus}{ImproveDataTargetWeightedPP:F2}{PPSuffix} = {estimateMarker}{rawPP.Value:F2}{PPSuffix} ({percentageText})";
         }
 
         private void ReportUnavailableCalculation(double maxPP)
