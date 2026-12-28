@@ -47,6 +47,7 @@ namespace PPPredictor.Utilities
         private bool publishedLoadingState;
 
         public event EventHandler<bool> ViewActivated;
+        public event EventHandler PredictorsReady;
         public event EventHandler<bool> OnDataLoading;
         public event EventHandler<DisplaySessionInfo> OnDisplaySessionInfo;
         public event EventHandler<DisplayPPInfo> OnDisplayPPInfo;
@@ -185,6 +186,8 @@ namespace PPPredictor.Utilities
                 if (!disposed)
                 {
                     RenewFullSyncToken();
+                    if (menuAvailable && _lsPPPredictor.Count > 0)
+                        PredictorsReady?.Invoke(this, EventArgs.Empty);
                     CheckV3OnMenuEntry();
                     PumpFullSyncs();
                 }
@@ -192,7 +195,7 @@ namespace PPPredictor.Utilities
         }
 
         private IPPPredictor CreatePredictor(Leaderboard board) => new PPPredictor(board, CalculatorInstance,
-            () => menuAvailable && !disposed && !resetting, QueueFullScoreSync);
+            () => menuAvailable && !disposed && !resetting, () => fullSyncPause.Token, QueueFullScoreSync);
 
         private void QueueFullScoreSync(Leaderboard board, string poolId, FullScoreSyncReason reason)
         {

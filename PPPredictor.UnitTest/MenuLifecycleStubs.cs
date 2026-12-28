@@ -29,10 +29,19 @@ internal sealed class LevelCollectionNavigationController
 internal sealed class LevelSelectionNavigationController
 {
     internal LevelCollectionNavigationController _levelCollectionNavigationController = new();
+    internal bool isActiveAndEnabled = true;
     public event Action<bool, bool, bool>? didActivateEvent;
     public event Action<bool, bool>? didDeactivateEvent;
-    internal void Activate() => didActivateEvent?.Invoke(false, false, false);
-    internal void Deactivate() => didDeactivateEvent?.Invoke(false, false);
+    internal void Activate()
+    {
+        isActiveAndEnabled = true;
+        didActivateEvent?.Invoke(false, false, false);
+    }
+    internal void Deactivate()
+    {
+        isActiveAndEnabled = false;
+        didDeactivateEvent?.Invoke(false, false);
+    }
 }
 internal sealed class StandardLevelDetailViewController
 {
@@ -90,6 +99,7 @@ namespace PPPredictor.Interfaces
     internal interface IPPPredictorMgr
     {
         event EventHandler<bool> OnDataLoading;
+        event EventHandler PredictorsReady;
         void SetMenuAvailable(bool available);
         void ActivateView(bool active);
         bool IsDataLoading();

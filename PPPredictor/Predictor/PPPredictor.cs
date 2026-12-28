@@ -50,6 +50,10 @@ namespace PPPredictor.Utilities
         private Timer _rankTimer;
         private readonly CalculatorInstance calculatorInstance;
         private readonly Func<bool> inMenu;
+        private readonly Func<System.Threading.CancellationToken> menuToken;
+        private System.Threading.CancellationTokenSource improveBestRequest;
+        private (ImproveScorePreview Snapshot, string Key) lastImproveBestRequest;
+        private ImproveScorePreview lastDisplayedImprovePreview;
         private readonly Action<Leaderboard, string, FullScoreSyncReason> requestFullSync;
         private PPPMapPoolShort currentMapPool;
         private List<PPPMapPoolShort> lsMapPools = new List<PPPMapPoolShort>();
@@ -92,11 +96,13 @@ namespace PPPredictor.Utilities
 
         #region
         public PPPredictor(Leaderboard leaderBoard, CalculatorInstance calculatorInstance, Func<bool> inMenu,
+            Func<System.Threading.CancellationToken> menuToken,
             Action<Leaderboard, string, FullScoreSyncReason> requestFullSync)
         {
             leaderboardName = leaderBoard;
             this.calculatorInstance = calculatorInstance;
             this.inMenu = inMenu;
+            this.menuToken = menuToken;
             this.requestFullSync = requestFullSync;
             _leaderboardInfo = new PPPLeaderboardInfo(leaderBoard);
             lsMapPools = this.calculatorInstance.GetMapPools(leaderboardName);
@@ -135,6 +141,7 @@ namespace PPPredictor.Utilities
             _isActive = false;
             ++_beatMapInfoRequestVersion;
             ++_predictionVersion;
+            improveBestRequest?.Cancel();
             _refreshQueue.Dispose();
             _rankTimer.Stop();
             _rankTimer.Elapsed -= OnRankTimerElapsed;
@@ -220,6 +227,8 @@ namespace PPPredictor.Utilities
         {
             if (_disposed) return;
             int requestVersion = ++_beatMapInfoRequestVersion;
+            improveBestRequest?.Cancel();
+            lastImproveBestRequest = default;
             _isBeatMapInfoLoaded = false;
             _hasSelectedBeatMap = selectedBeatmapLevel != null && !ReferenceEquals(beatmapKey.beatmapCharacteristic, null);
             if (!_hasSelectedBeatMap)
@@ -242,7 +251,7 @@ namespace PPPredictor.Utilities
             if (requestVersion != _beatMapInfoRequestVersion) return;
             var needed = calculatorInstance.GetRequiredFullSync(leaderboardName, currentMapPool.Id);
             if (IsRanked() && needed != FullScoreSyncReason.None) requestFullSync(leaderboardName, currentMapPool.Id, needed);
-            if (!UsesV3 && calculatorInstance.RequiresScoreRefresh(leaderboardName, currentMapPool.Id))
+            if (needed == FullScoreSyncReason.None && !UsesV3 && calculatorInstance.RequiresScoreRefresh(leaderboardName, currentMapPool.Id))
                 await RefreshPoolData(currentMapPool.Id, 100, false, false, true, requestVersion);
             if (requestVersion != _beatMapInfoRequestVersion) return;
             CalculatePP();
@@ -292,17 +301,19 @@ namespace PPPredictor.Utilities
             string poolId = mapPool.Id;
             currentMapPool.SelectedByLoading = true;
             OnMapPoolRefreshed?.Invoke(this, null);
-            IsDataLoading(true, poolId);
+            _ = RefreshAutoSelectedPool(poolId, requestVersion);
+        }
+
+        private async Task RefreshAutoSelectedPool(string poolId, int requestVersion)
+        {
             try
             {
                 await calculatorInstance.UpdateMapPoolDetails(leaderboardName, poolId);
                 if (!_hasSelectedBeatMap || requestVersion != _beatMapInfoRequestVersion) return;
                 await RefreshPoolData(poolId, 10, false, false, true, requestVersion);
             }
-            finally
-            {
-                IsDataLoading(false, poolId);
-            }
+            catch (OperationCanceledException) when (_disposed) { }
+            catch (Exception ex) { Plugin.ErrorPrint($"{LeaderBoardName} pool refresh failed: {ex.Message}"); }
         }
         #endregion
 
@@ -322,7 +333,7 @@ namespace PPPredictor.Utilities
             else action();
         }
 
-        private Action<int, int> ProgressForPool(string poolId)
+        private Action<int, int> ProgressForPool(string poolId, Func<int, int, bool> onPreview = null)
         {
             int version = ++_scoreProgressVersion;
             _scoreProgressPoolId = poolId;
@@ -331,9 +342,10 @@ namespace PPPredictor.Utilities
             {
                 // Progress belongs to the score request, not the map selected while it runs.
                 if (version != _scoreProgressVersion) return;
-                // Reuse a displayed PPv3 estimate between pages. Only the score count changes.
+                bool previewReady = onPreview?.Invoke(loaded, total) == true;
+                // Reuse a displayed estimate between pages. Only the score count changes.
                 bool updateDisplay = currentMapPool?.Id == poolId &&
-                    (!UsesV3 || _scoresTotal == 0 || _ppDisplay.ImproveData == ScoreProgressText);
+                    (previewReady || _scoresTotal == 0 || _ppDisplay.ImproveData == ScoreProgressText);
                 _scoresLoaded = loaded;
                 _scoresTotal = total;
                 if (updateDisplay) SendImproveDataLoadingProgress();
@@ -516,7 +528,7 @@ namespace PPPredictor.Utilities
 
         public void RefreshImproveData()
         {
-            if (_disposed || currentMapPool == null || (!UsesV3 && _refreshQueue.IsBusy)) return;
+            if (_disposed || currentMapPool == null) return;
             _ppDisplay.ImproveData = GetImproveDataDisplay();
             SendDisplayImproveInfo(_ppDisplay.ImproveData, IsImproveDataLoadingDisplay(_ppDisplay.ImproveData));
         }
@@ -530,7 +542,7 @@ namespace PPPredictor.Utilities
             if (!_hasSelectedBeatMap) return "no map selected";
             string progress = ScoreProgressText;
             bool ranked = _isBeatMapInfoLoaded && IsRanked();
-            if (progress != null && (!UsesV3 || !ranked || _currentBeatMapInfo.V3NoPP))
+            if (progress != null && (!ranked || _currentBeatMapInfo.V3NoPP))
                 return progress;
             if (!_isBeatMapInfoLoaded)
             {
@@ -569,30 +581,45 @@ namespace PPPredictor.Utilities
                 return "unavailable";
             }
             _lastUnavailableCalculation = null;
+            bool hasCurrentScores = calculatorInstance.HasScoreDataForPPGain(leaderboardName, currentMapPool.Id);
             Func<double, PPGainResult> evaluateGain = null;
             if (UsesV3)
                 evaluateGain = calculatorInstance.CaptureV3ImproveGain(_currentBeatMapInfo, progress != null);
-            else if (calculatorInstance.HasScoreDataForPPGain(leaderboardName, currentMapPool.Id))
+            else if (hasCurrentScores)
                 evaluateGain = candidate => CalculatePPGain(candidate);
-            if (evaluateGain == null)
+            var preview = calculatorInstance.CaptureImprovePreview(leaderboardName, currentMapPool.Id, _currentBeatMapInfo);
+            bool waitingForBest = preview.Snapshot != null && !preview.BestKnown && !hasCurrentScores;
+            if (waitingForBest) RequestImprovePersonalBest(preview.Snapshot);
+            if (evaluateGain == null && waitingForBest)
+            {
+                return improveBestRequest != null ? "loading PB..." : "PB unavailable";
+            }
+            if (evaluateGain == null && preview.Gain == null)
             {
                 if (progress != null) return progress;
                 if (UsesV3 && calculatorInstance.GetV3SnapshotRetryAtUtc().HasValue) return "waiting for PPv3 sync";
                 return calculatorInstance.HasDataRefreshFailed(leaderboardName, currentMapPool.Id) ? "load failed" : "loading...";
             }
 
-            bool cached = _currentBeatMapInfo.MapInfoRefreshFailed;
+            bool approximate = evaluateGain == null || (preview.Gain != null && !hasCurrentScores);
+            bool cached = approximate || _currentBeatMapInfo.MapInfoRefreshFailed;
             bool gainUnavailable = false;
             double? rawPP = ImproveTargetSearch.FindRawPP(candidate =>
             {
+                if (approximate) return preview.Gain(candidate);
                 var gain = evaluateGain(candidate);
                 cached |= gain.Status == PPGainStatus.Cached;
                 gainUnavailable |= !gain.HasGain;
                 return gain.HasGain ? gain.PpGainWeighted : double.NaN;
             }, ImproveDataTargetWeightedPP, maxPP);
             if (gainUnavailable) return "unavailable";
-            string dataStatus = cached && !UsesV3 ? "cached: " : string.Empty;
-            string estimateMarker = cached && UsesV3 ? PredictionText.CachedMarker : string.Empty;
+            if (approximate && !ReferenceEquals(lastDisplayedImprovePreview, preview.Snapshot))
+            {
+                lastDisplayedImprovePreview = preview.Snapshot;
+                Plugin.DebugPrint($"Improve target displayed from preview: {LeaderBoardName}/{currentMapPool.Id}");
+            }
+            string dataStatus = cached && !UsesV3 && !approximate ? "cached: " : string.Empty;
+            string estimateMarker = cached && (UsesV3 || approximate) ? PredictionText.CachedMarker : string.Empty;
             if (!rawPP.HasValue)
             {
                 return $"{dataStatus}{ImproveDataTargetWeightedPP:F2}{PPSuffix} = {estimateMarker}>{maxPP:F2}{PPSuffix} (?%)";
@@ -601,6 +628,37 @@ namespace PPPredictor.Utilities
             double? percentage = FindPercentageForRawPP(rawPP.Value);
             string percentageText = percentage.HasValue ? $"{percentage.Value:F2}%" : "?%";
             return $"{dataStatus}{ImproveDataTargetWeightedPP:F2}{PPSuffix} = {estimateMarker}{rawPP.Value:F2}{PPSuffix} ({percentageText})";
+        }
+
+        private async void RequestImprovePersonalBest(ImproveScorePreview preview)
+        {
+            if (!inMenu()) return;
+            var map = _currentBeatMapInfo;
+            var key = (preview, map.SelectedMapSearchString);
+            if (lastImproveBestRequest.Equals(key)) return;
+            lastImproveBestRequest = key;
+            int requestVersion = _beatMapInfoRequestVersion;
+            string poolId = currentMapPool.Id;
+            improveBestRequest?.Cancel();
+            var request = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(menuToken(), _refreshQueue.Token);
+            improveBestRequest = request;
+            try
+            {
+                await Task.Yield();
+                await calculatorInstance.FetchImprovePersonalBest(leaderboardName, poolId, map, preview, request.Token);
+            }
+            catch (OperationCanceledException) when (request.IsCancellationRequested)
+            {
+                if (lastImproveBestRequest.Equals(key)) lastImproveBestRequest = default;
+            }
+            catch (Exception ex) { Plugin.ErrorPrint($"{LeaderBoardName} personal best refresh failed: {ex.Message}"); }
+            finally
+            {
+                if (ReferenceEquals(improveBestRequest, request)) improveBestRequest = null;
+                request.Dispose();
+            }
+            if (!_disposed && inMenu() && requestVersion == _beatMapInfoRequestVersion && currentMapPool.Id == poolId)
+                RefreshImproveData();
         }
 
         private void ReportUnavailableCalculation(double maxPP)
@@ -620,7 +678,8 @@ namespace PPPredictor.Utilities
 
         private bool IsImproveDataLoadingDisplay(string improveData)
         {
-            return _hasSelectedBeatMap && (ScoreProgressText != null || !_isBeatMapInfoLoaded || improveData == "loading...");
+            return _hasSelectedBeatMap && (ScoreProgressText != null || !_isBeatMapInfoLoaded
+                || improveData == "loading..." || improveData == "loading PB...");
         }
 
         private double? FindPercentageForRawPP(double targetRawPP)
@@ -892,16 +951,35 @@ namespace PPPredictor.Utilities
             {
                 cancellation.ThrowIfCancellationRequested();
                 IsDataLoading(true, poolId);
+                bool foreground = true;
                 try
                 {
                     Plugin.DebugPrint($"Full score sync: {LeaderBoardName}/{poolId}");
-                    await calculatorInstance.SynchronizeScores(leaderboardName, poolId, cancellation, ProgressForPool(poolId));
+                    await calculatorInstance.SynchronizeScores(leaderboardName, poolId, cancellation, ProgressForPool(poolId, (loaded, total) =>
+                    {
+                        if (!foreground || !calculatorInstance.HasImprovePreview(leaderboardName, poolId)) return false;
+                        foreground = false;
+                        IsDataLoading(false, poolId);
+                        int pageSize = leaderboardName == Leaderboard.AccSaber ? 250 : 100;
+                        int pages = (loaded + pageSize - 1) / pageSize;
+                        Plugin.DebugPrint($"Improve score preview ready: {LeaderBoardName}/{poolId}, pages={pages}, scores={loaded}/{total}");
+                        return true;
+                    }), prepareImproveTargets: true);
                     cancellation.ThrowIfCancellationRequested();
                     if (poolId == V3.PoolId) await RefreshInvalidV3Map();
                     await DisplaySession(false, poolId, false);
                     if (currentMapPool.Id == poolId) CalculatePP();
                 }
-                finally { IsDataLoading(false, poolId); ClearScoreProgress(); }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                    Plugin.DebugPrint($"Full score sync interrupted: {LeaderBoardName}/{poolId}");
+                    throw;
+                }
+                finally
+                {
+                    if (foreground) IsDataLoading(false, poolId);
+                    ClearScoreProgress();
+                }
             });
         }
 

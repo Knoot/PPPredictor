@@ -3,7 +3,7 @@
   "id": "PPPredictor",
   "name": "PPPredictor",
   "author": "Knoot",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "",
   "gameVersion": "1.40.8",
   "dependsOn": {

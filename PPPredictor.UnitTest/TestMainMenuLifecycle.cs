@@ -11,21 +11,29 @@ namespace UnitTests.Application
         private sealed class Predictor : IPPPredictorMgr
         {
             public event EventHandler<bool>? OnDataLoading;
+            public event EventHandler? PredictorsReady;
             internal BeatmapLevel? Selected;
             internal MenuTestBeatmapKey Key;
             internal int Clears, Changes;
             internal bool MenuAvailable;
+            internal bool Ready = true;
             public void SetMenuAvailable(bool available) => MenuAvailable = available;
             public void ActivateView(bool active) { }
             public bool IsDataLoading() => false;
             public void DifficultyChanged(BeatmapLevel? level, MenuTestBeatmapKey key)
             {
+                if (!Ready) return;
                 Selected = level; Key = key; Changes++;
                 if (level == null) Clears++;
             }
             public void ChangeGameplayModifiers(GameplaySetupViewController controller) { }
             public void FindPoolWithSyncURL(object? playlist) { }
             internal void RaiseLoading() => OnDataLoading?.Invoke(this, false);
+            internal void FinishInitialization()
+            {
+                Ready = true;
+                PredictorsReady?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         private sealed class Context : IDisposable
@@ -87,6 +95,39 @@ namespace UnitTests.Application
         }
 
         [TestMethod]
+        public void FirstSelectionIsRestoredWhenPredictorsFinishInitializing()
+        {
+            using var c = new Context();
+            c.Predictor.Ready = false;
+            c.Ready();
+            c.Details.ContentChanged(StandardLevelDetailViewController.ContentType.OwnedAndReady);
+            c.Navigation.Activate();
+            Assert.IsNull(c.Predictor.Selected);
+
+            c.Predictor.FinishInitialization();
+
+            Assert.AreSame(c.Details.beatmapLevel, c.Predictor.Selected);
+            Assert.AreEqual(c.Details.beatmapKey, c.Predictor.Key);
+            Assert.AreEqual(1, c.Predictor.Changes);
+        }
+
+        [TestMethod]
+        public void ReadyEventDoesNotRestoreSelectionAfterClosingTheLevelSelection()
+        {
+            using var c = new Context();
+            c.Predictor.Ready = false;
+            c.Ready();
+            c.Navigation.Activate();
+            c.Navigation.Deactivate();
+
+            c.Predictor.FinishInitialization();
+
+            Assert.AreEqual(0, c.Predictor.Changes);
+            c.Navigation.Activate();
+            Assert.AreSame(c.Details.beatmapLevel, c.Predictor.Selected);
+        }
+
+        [TestMethod]
         public void DelayedReadyEventRestoresTheActualDifficulty()
         {
             using var c = new Context();
@@ -129,6 +170,7 @@ namespace UnitTests.Application
             c.Details.DifficultyChanged();
             c.Details.ContentChanged(StandardLevelDetailViewController.ContentType.OwnedAndReady);
             c.Navigation.Activate();
+            c.Predictor.FinishInitialization();
             Assert.AreEqual(0, c.Predictor.Changes);
         }
 

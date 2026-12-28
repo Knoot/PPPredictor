@@ -20,6 +20,7 @@ namespace PPPredictor.Interfaces
         WebSocketMgr WebsocketMgr { get; }
 
         event EventHandler<bool> ViewActivated;
+        event EventHandler PredictorsReady;
         event EventHandler<bool> OnDataLoading;
         event EventHandler<DisplaySessionInfo> OnDisplaySessionInfo;
         event EventHandler<DisplayPPInfo> OnDisplayPPInfo;

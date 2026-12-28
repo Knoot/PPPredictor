@@ -41,6 +41,7 @@ namespace PPPredictor.Utilities
             levelSelectionNavigationController.didDeactivateEvent -= OnLevelSelectionDeactivated;
             gameplaySetupViewController._gameplayModifiersPanelController.didChangeGameplayModifiersEvent -= DidChangeGameplayModifiersEvent;
             annotatedBeatmapLevelCollectionsViewController.didSelectAnnotatedBeatmapLevelCollectionEvent -= AnnotatedBeatmapLevelCollectionsViewController_didSelectAnnotatedBeatmapLevelCollectionEvent;
+            ppPredictorMgr.PredictorsReady -= OnPredictorsReady;
             ppPredictorMgr.OnDataLoading -= PpPredictorMgr_OnDataLoading;
         }
 
@@ -56,6 +57,7 @@ namespace PPPredictor.Utilities
             levelSelectionNavigationController.didDeactivateEvent += OnLevelSelectionDeactivated;
             gameplaySetupViewController._gameplayModifiersPanelController.didChangeGameplayModifiersEvent += DidChangeGameplayModifiersEvent;
             annotatedBeatmapLevelCollectionsViewController.didSelectAnnotatedBeatmapLevelCollectionEvent += AnnotatedBeatmapLevelCollectionsViewController_didSelectAnnotatedBeatmapLevelCollectionEvent;
+            ppPredictorMgr.PredictorsReady += OnPredictorsReady;
             ppPredictorMgr.OnDataLoading += PpPredictorMgr_OnDataLoading;
         }
 
@@ -93,6 +95,12 @@ namespace PPPredictor.Utilities
         private void OnLevelDetailsActivated(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
         {
             RestoreSelection("details activated");
+        }
+
+        private void OnPredictorsReady(object sender, EventArgs args)
+        {
+            if (levelSelectionNavigationController.isActiveAndEnabled)
+                RestoreSelection("predictors ready");
         }
 
         private void RestoreSelection(string reason)
